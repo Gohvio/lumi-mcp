@@ -1,0 +1,13 @@
+# Layer 1 · Community release. Changed only through a reviewed, tested pull request
+# (CONTRIBUTING.md). Businesses adopt a release by upgrading; nothing auto-adopts.
+release: "2026.12.0"
+license: AGPL-3.0-only
+contents:
+  methods: src/lumi/community/methods/*.yaml
+  starter_playbooks: gohvio_core/guardrails/department_playbooks.py (Gohvio, mirrored)
+  catalogs: gohvio_core/guardrails/catalog-*.yaml (Gohvio, mirrored)
+  ops_knowledge: gohvio_core/knowledge/ops_knowledge.yaml (sourced, quotes of 15 words or fewer)
+rules:
+  - A method may change how something is calculated or investigated.
+  - A method may never define a business's own term (ARR, Customer, Qualified pipeline).
+  - Every method ships with examples that tests/test_community.py runs.

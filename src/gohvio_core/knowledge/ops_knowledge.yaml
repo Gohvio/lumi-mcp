@@ -1,0 +1,295 @@
+# What Lumi knows about ops best practice, with its sources (knowledge/__init__.py).
+# v99.23, first edition, 4 Nov 2026. Every quote below was checked word for word
+# against the live page on 4 Nov 2026 (scratchpad check, not a model summary).
+# New entries come from the weekly learning lane as a pull request; the rules an
+# entry must pass are in knowledge/__init__.py and tests/test_ops_knowledge.py.
+version: 1
+
+# Hosts an entry may call "approved": the learning list Emily approved
+# (01 Company/Agents/_learning/allowed-sites.txt). Any other public host is
+# outside_list and held until she says yes in her own words.
+approved_hosts: [knowledge.hubspot.com, developers.hubspot.com, hbr.org, www.revopscoop.com,
+  marketingops.com, www.joinpavilion.com, winningbydesign.com, www.saastr.com,
+  www.mostlymetrics.com, www.growthunhinged.com, tomtunguz.com, www.kellblog.com,
+  www.cfo.com, fpa-trends.com, www.thesaascfo.com, www.deloitte.com, sloanreview.mit.edu,
+  a16z.com, sequoiacap.com, www.bvp.com, www.bain.com]
+# Public career pages (Emily chose them on 4 Nov 2026, D-20261104-01): sources
+# for questions only, never for a benchmark.
+career_hosts: [job-boards.greenhouse.io, boards.greenhouse.io, jobs.lever.co, jobs.ashbyhq.com]
+
+# Top, middle and bottom of funnel. HubSpot defines the stages and their order
+# (knowledge.hubspot.com/records/use-lifecycle-stages); which tier each stage
+# sits in is Gohvio's convention, because no source checked maps all six
+# (HubSpot's blog places MQLs "top to middle" and SQLs "bottom"). The screen
+# says it is Gohvio's grouping.
+funnel:
+  TOFU:
+    stages: [subscriber, lead]
+  MOFU:
+    stages: [marketingqualifiedlead, salesqualifiedlead]
+  BOFU:
+    stages: [opportunity, customer]
+
+entries:
+  # ─── Definitions ──────────────────────────────────────────────────────────
+  - id: hubspot-lifecycle-stages
+    kind: definition
+    topic: HubSpot lifecycle stages
+    summary: >-
+      HubSpot's lifecycle stages run Subscriber, Lead, Marketing Qualified Lead,
+      Sales Qualified Lead, Opportunity, Customer, Evangelist and Other; an MQL is
+      a contact marketing has qualified as ready for sales.
+    roles: [marketing_ops, revops]
+    source:
+      host_status: approved
+      url: https://knowledge.hubspot.com/records/use-lifecycle-stages
+      title: Use lifecycle stages
+      publisher: HubSpot Knowledge Base
+      published: updated 17 Jul 2026
+      quote: "your marketing team has qualified as ready for the sales team"
+    added: 2026-11-04
+
+  # ─── Benchmarks ───────────────────────────────────────────────────────────
+  - id: win-rate-saastr
+    kind: benchmark
+    quote_figure: "20%-30%"
+    topic: a practitioner's rule of thumb for a healthy SaaS win rate
+    metric: win_rate
+    value: {low: 20, high: 30, unit: "%"}
+    population: SaaS sales teams, not a survey
+    roles: [sales_ops, revops, exec]
+    source:
+      host_status: approved
+      url: https://www.saastr.com/dear-saastr-what-are-good-benchmarks-for-sales-productivity-in-saas/
+      title: "Dear SaaStr: What Are Good Benchmarks for Sales Productivity in SaaS?"
+      publisher: SaaStr
+      published: undated
+      quote: "A healthy win rate for SaaS sales is around 20%-30%."
+    caveat: Rule of thumb; how a deal is counted as closed varies by company.
+    added: 2026-11-04
+
+  - id: sql-to-won-iconiq
+    kind: benchmark
+    quote_figure: "28%"
+    topic: SQL to closed-won conversion
+    metric: sql_to_won
+    value: {low: 28, high: 28, unit: "%"}
+    population: B2B and AI software companies, ICONIQ survey of 150+ GTM leaders, Jan 2026
+    roles: [sales_ops, revops]
+    source:
+      host_status: approved
+      url: https://www.saastr.com/fasterleanericoniq/
+      title: Faster Closes. Shorter Contracts. Leaner Teams. The Top 10 Learnings From the Latest ICONIQ GTM Report.
+      publisher: SaaStr, reporting ICONIQ
+      published: "2026"
+      quote: "Compare that to SQL to Closed-Won (28%)"
+    caveat: An investor's survey of its portfolio and peers; SQL is defined differently by each company.
+    added: 2026-11-04
+
+  - id: lead-to-mql-iconiq
+    kind: benchmark
+    quote_figure: "28%"
+    topic: new lead to MQL conversion
+    metric: lead_to_mql
+    value: {low: 28, high: 28, unit: "%"}
+    population: B2B and AI software companies, ICONIQ survey of 150+ GTM leaders, Jan 2026
+    roles: [marketing_ops, revops]
+    source:
+      host_status: approved
+      url: https://www.saastr.com/fasterleanericoniq/
+      title: Faster Closes. Shorter Contracts. Leaner Teams. The Top 10 Learnings From the Latest ICONIQ GTM Report.
+      publisher: SaaStr, reporting ICONIQ
+      published: "2026"
+      quote: "or New Lead to MQL (28%)"
+    caveat: An investor's survey; a cohort conversion rate, while a lifecycle snapshot is not one.
+    added: 2026-11-04
+
+  - id: sales-cycle-iconiq
+    kind: benchmark
+    quote_figure: "19 weeks"
+    topic: the average B2B software sales cycle
+    metric: sales_cycle_days
+    value: {low: 133, high: 133, unit: days, convert: 7}
+    population: B2B and AI software companies, second half of 2025; 19 weeks x 7 = 133 days
+    roles: [sales_ops, revops, finance_ops]
+    threshold: {use: "open deals created more than 2x this many days ago are stale", factor: 2}
+    source:
+      host_status: approved
+      url: https://www.saastr.com/fasterleanericoniq/
+      title: Faster Closes. Shorter Contracts. Leaner Teams. The Top 10 Learnings From the Latest ICONIQ GTM Report.
+      publisher: SaaStr, reporting ICONIQ
+      published: "2026"
+      quote: "dropped from 25 weeks in H1 2025 to 19 weeks in H2 2025"
+    caveat: An average across deal sizes; deals under $10K ACV averaged 6 weeks and $100K+ ACV 24 weeks.
+    added: 2026-11-04
+
+  - id: pipeline-coverage-saastr
+    kind: benchmark
+    quote_figure: "3x-4x"
+    topic: pipeline coverage of quota
+    metric: pipeline_coverage
+    value: {low: 3, high: 4, unit: x quota}
+    population: SaaS sales teams, a convention rather than measured data
+    roles: [sales_ops, revops, finance_ops, exec]
+    source:
+      host_status: approved
+      url: https://www.saastr.com/dear-saastr-what-are-good-benchmarks-for-sales-productivity-in-saas/
+      title: "Dear SaaStr: What Are Good Benchmarks for Sales Productivity in SaaS?"
+      publisher: SaaStr
+      published: undated
+      quote: "Your sales team should have 3x-4x their quota in pipeline coverage at all times."
+    caveat: Dave Kellogg (kellblog.com, 2013) argues 3x is self-fulfilling and coverage should be set per team.
+    added: 2026-11-04
+
+  - id: cac-payback-bvp
+    kind: benchmark
+    quote_figure: "<18 months"
+    topic: target CAC payback for mid-market SaaS
+    metric: cac_payback_months
+    value: {low: 18, high: 18, unit: months, bound: max}
+    population: mid-market SaaS, an investor target
+    roles: [finance_ops, exec]
+    source:
+      host_status: approved
+      url: https://www.bvp.com/atlas/scaling-to-100-million
+      title: Scaling to $100 Million
+      publisher: Bessemer Venture Partners
+      published: 21 Sep 2021
+      quote: "for mid-market-focused accounts, target CAC payback <18 months"
+    caveat: An investor's target, not a median; SMB is under 12 months and enterprise under 24 on the same page.
+    added: 2026-11-04
+
+  # Held: the only MQL-to-SQL figure found is on a vendor blog outside the
+  # approved list. Not used until Emily approves it (approved_by_emily: <date>).
+  - id: mql-to-sql-hubspot-blog
+    kind: benchmark
+    quote_figure: "13%"
+    topic: MQL to SQL conversion
+    metric: mql_to_sql
+    value: {low: 13, high: 13, unit: "%"}
+    population: most B2B companies, per HubSpot's blog (no sample or method given)
+    roles: [marketing_ops, sales_ops, revops]
+    source:
+      host_status: outside_list
+      url: https://blog.hubspot.com/sales/sales-qualified-lead
+      title: "MQL vs. SQL: What they are and how they differ"
+      publisher: HubSpot blog
+      published: updated 31 Jul 2026
+      quote: "A healthy MQL-to-SQL conversion rate typically falls around 13% for most B2B companies."
+    caveat: Vendor content; the same page also says about 15%.
+    added: 2026-11-04
+
+  # ─── Questions Lumi asks (at most two per file, and only while the file's own
+  # questions leave room: three questions per file in all) ────────────────
+  - id: mql-score-at-time
+    kind: question
+    text: When you judge whether an MQL met your rule, do you use the lead score at the time it became an MQL, or today's score?
+    why: Scores drift; reading today's score can hide MQLs that did not qualify when they were passed to sales.
+    options:
+      - {value: score_at_mql, label: "The score at the time it became an MQL"}
+      - {value: score_today, label: "Today's score"}
+      - {value: no_score, label: "We don't use a score"}
+    roles: [marketing_ops]
+    when: {columns_any: [mql_marker]}
+    source: {host_status: emily_file, file: "05 Marketing/Use Cases/Sample Data/Quality of MQLs - Answer Key.xlsx (Lumi Questions)"}
+    added: 2026-11-04
+
+  - id: auto-sql
+    kind: question
+    text: Does a workflow that sets a lead to SQL automatically count as an SQL in your reports?
+    why: Counting automated SQLs raises MQL-to-SQL conversion without a person qualifying anyone.
+    options:
+      - {value: counts, label: "Yes, it counts"}
+      - {value: rep_only, label: "No, only a rep's acceptance counts"}
+      - {value: undecided, label: "We haven't decided"}
+    roles: [marketing_ops, sales_ops]
+    when: {columns_any: [sql_date, lifecycle]}
+    source: {host_status: emily_file, file: "05 Marketing/Use Cases/Sample Data/Quality of MQLs - Answer Key.xlsx (Lumi Questions)"}
+    added: 2026-11-04
+
+  - id: mql-requalify
+    kind: question
+    text: When a lead becomes an MQL a second time, do you record a new MQL date or overwrite the first one?
+    why: Overwritten first-MQL dates move leads between cohorts and change every conversion rate built on them.
+    options:
+      - {value: new_date, label: "A new MQL date is recorded"}
+      - {value: overwritten, label: "The first date is overwritten"}
+      - {value: unknown, label: "I don't know"}
+    roles: [marketing_ops, revops]
+    when: {columns_any: [mql_date]}
+    source: {host_status: emily_file, file: "05 Marketing/Use Cases/Sample Data/Quality of MQLs - Answer Key.xlsx (Lumi Questions)"}
+    added: 2026-11-04
+
+  - id: stage-exit-criteria
+    kind: question
+    text: What must be true before a deal moves to the next stage?
+    why: Without written exit criteria, stage counts and stage conversion mean something different for each rep.
+    options:
+      - {value: enforced, label: "Written exit criteria the CRM enforces"}
+      - {value: written, label: "Written but not enforced"}
+      - {value: judgement, label: "It's the rep's judgement"}
+    roles: [sales_ops, revops]
+    when: {list_type: [opportunity], columns_any: [stage]}
+    source:
+      host_status: job_description
+      url: https://job-boards.greenhouse.io/neosecurityinc/jobs/4323749009
+      title: Sales Operations Manager
+      publisher: Neo Security careers (Greenhouse)
+      published: updated 20 Jul 2026
+    added: 2026-11-04
+
+  - id: stale-pipeline-definition
+    kind: question
+    text: When do you call an open deal stale?
+    why: Sales ops teams are measured on pipeline hygiene; a written rule turns a debate into a guardrail.
+    options:
+      - {value: past_close, label: "Days past its close date"}
+      - {value: no_activity, label: "Days without activity"}
+      - {value: age, label: "Days since it was created"}
+      - {value: no_rule, label: "We don't have a rule"}
+    roles: [sales_ops, revops]
+    when: {list_type: [opportunity], columns_any: [close_date]}
+    source:
+      host_status: job_description
+      url: https://job-boards.greenhouse.io/launchdarkly/jobs/8043300003
+      title: Revenue Operations Manager, EMEA
+      publisher: LaunchDarkly careers (Greenhouse)
+      published: 23 Oct 2026
+    added: 2026-11-04
+
+  - id: amount-source-of-truth
+    kind: question
+    text: Which system is the source of truth for these amounts when they differ?
+    why: RevOps and FP&A job descriptions name CRM-to-billing and CRM-to-ledger reconciliation as core work.
+    options:
+      - {value: crm, label: "The CRM"}
+      - {value: billing, label: "The billing system"}
+      - {value: finance, label: "The finance system or ledger"}
+      - {value: never_compared, label: "They're never compared"}
+    roles: [revops, finance_ops]
+    when: {list_type: [opportunity, bookings]}
+    source:
+      host_status: job_description
+      url: https://job-boards.greenhouse.io/practicebetter/jobs/5200757008
+      title: Director of Revenue Operations
+      publisher: Practice Better careers (Greenhouse)
+      published: updated 1 Sep 2026
+    added: 2026-11-04
+
+  - id: lead-source-owner
+    kind: question
+    text: Which field is the source of truth for lead source, and can anyone overwrite it?
+    why: Attribution depends on the original source surviving later campaigns and imports.
+    options:
+      - {value: locked, label: "One field, locked after create"}
+      - {value: editable, label: "One field anyone can edit"}
+      - {value: several, label: "Several fields disagree"}
+    roles: [marketing_ops]
+    when: {columns_any: [source]}
+    source:
+      host_status: job_description
+      url: https://job-boards.greenhouse.io/neosecurityinc/jobs/4323667009
+      title: Sr. Marketing Operations Manager
+      publisher: Neo Security careers (Greenhouse)
+      published: updated 27 Oct 2026
+    added: 2026-11-04

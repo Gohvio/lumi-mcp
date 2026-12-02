@@ -1,0 +1,31 @@
+Opportunity ID,Opportunity Name,Amount,Stage,Close Date,Opportunity Owner,Last Modified Date
+006A00001,Deal 01,11000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00002,Deal 02,12000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00003,Deal 03,15000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00004,Deal 04,14000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00005,Deal 05,15000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00006,Deal 06,18000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00007,Deal 07,17000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00008,Deal 08,18000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00009,Deal 09,21000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00010,Deal 10,20000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00011,Deal 11,21000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00012,Deal 12,22000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00013,Deal 13,23000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00014,Deal 14,24000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00015,Deal 15,25000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00016,Deal 16,26000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00017,Deal 17,27000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00018,Deal 18,28000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00019,Deal 19,29000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00020,Deal 20,30000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00021,Deal 21,31000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00022,Deal 22,32000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00023,Deal 23,33000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00024,Deal 24,34000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00025,Deal 25,35000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00026,Deal 26,36000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00027,Deal 27,37000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+006A00028,Deal 28,38000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+006A00029,Deal 29,39000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+006A00030,Deal 30,40000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z

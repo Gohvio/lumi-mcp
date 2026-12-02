@@ -1,0 +1,13 @@
+id: pipeline_coverage
+version: 1
+title: Investigating pipeline coverage properly
+summary: Coverage is open pipeline divided by the remaining target for the same period. The business defines what counts as pipeline and the target.
+steps:
+  - Use the business's definition of qualified pipeline (layer 2). A community method never redefines it.
+  - Restrict open pipeline to deals whose close date falls inside the target period.
+  - Exclude closed deals and deals with a blank or zero amount, and report how many were excluded.
+  - Check stage hygiene first - open deals past their close date inflate coverage.
+  - Report coverage with the record counts behind numerator and denominator; ask for the target if it is not given.
+examples:
+  - given: {open_pipeline_in_period: 300000, remaining_target: 100000}
+    expect: {coverage: 3.0}

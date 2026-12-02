@@ -1,0 +1,318 @@
+# Gohvio Guardrail Templates - Companies Catalog v1.0
+#
+# Scores HubSpot (and generic CRM) Company / Account records.
+# Evaluated by: backend/guardrails/companies_evaluator.py
+# Formula (matches CRM catalog):
+#   rule_score = MAX(0, 1 - 8 * violation_rate)
+#   final      = SUM(rule_score * weight) / SUM(weight)  [EVALUATED rules only]
+#
+# COLUMN ALIASES:
+#   This catalog uses logical field names. The evaluator resolves these to
+#   actual column names via COMPANY_COLUMN_ALIASES in companies_evaluator.py.
+#   Common HubSpot export headers are mapped (e.g. "Company name" → "name",
+#   "Annual revenue" → "annualrevenue", "Number of employees" → "numberofemployees").
+#
+# SEVERITY:
+#   BLOCKER (weight 4) - record is unusable without this field
+#   HIGH    (weight 3) - routing, segmentation, or reporting breaks
+#   MEDIUM  (weight 2) - important for operations but not fatal
+#   LOW     (weight 1) - governance / advisory
+#
+# Owner: Emily (founder) · Kian (COS - Claude agent)
+# Generated: 2026-06-01
+
+catalog:
+  version: "1.0"
+  generated_at: "2026-06-01"
+  object_type: Company
+  description: >
+    Quality rules for company/account records from HubSpot or similar CRMs.
+    Checks that each company record has the fields a revenue team needs to
+    segment, route, prioritise, and work accounts.
+
+severity_levels: [BLOCKER, HIGH, MEDIUM, LOW]
+
+templates:
+
+  # ── BLOCKERS ──────────────────────────────────────────────────────────────
+
+  - id: CO-001
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Company name present"
+    severity: BLOCKER
+    field: [name]
+    rule_logic: "name IS NOT NULL AND name IS NOT EMPTY"
+    failure_mode: "Record has no identifying name - cannot be routed, reported on, or matched."
+    business_cost: "Orphan record. Any outreach or pipeline tied to it is invisible."
+    suggested_fix: "Require a name when a company is created. Flag companies with a blank name automatically."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-002
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "No duplicate company names"
+    severity: BLOCKER
+    field: [name]
+    rule_logic: "name is unique (case-insensitive) across the dataset"
+    failure_mode: "Duplicate companies fragment contacts, deals, and revenue data."
+    business_cost: "Double-counting in pipeline reports. Split history across ghost records."
+    suggested_fix: "Merge the duplicates in HubSpot. Check for duplicates when you import."
+    customer_configurable: false
+    default_state: on
+
+  # ── HIGH ──────────────────────────────────────────────────────────────────
+
+  - id: CO-010
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Website or domain present"
+    severity: HIGH
+    field: [domain, website]
+    rule_logic: "domain IS NOT NULL OR website IS NOT NULL"
+    failure_mode: "Cannot enrich, validate, or route account without a web presence."
+    business_cost: "Enrichment tools fail silently. ICP scoring can't run."
+    suggested_fix: "Add the domain when an account is created. Fill in the missing ones from a data provider such as Clearbit or ZoomInfo."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-011
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Industry set"
+    severity: HIGH
+    field: [industry]
+    rule_logic: "industry IS NOT NULL AND industry IS NOT EMPTY"
+    failure_mode: "Account cannot be segmented by vertical. Territory and ICP scoring breaks."
+    business_cost: "Marketing campaigns reach wrong accounts. Sales can't filter by industry."
+    suggested_fix: "Make industry required on the HubSpot company form. Fill in the missing ones from a data provider."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-012
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Owner assigned"
+    severity: HIGH
+    field: [hubspot_owner_id]
+    rule_logic: "hubspot_owner_id IS NOT NULL AND NOT EMPTY"
+    failure_mode: "Unowned accounts fall through the cracks - nobody works them."
+    business_cost: "Revenue leakage. Named accounts with no rep miss their SLA."
+    suggested_fix: "Give every new account an owner automatically in HubSpot."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-013
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "No duplicate domains"
+    severity: HIGH
+    field: [domain]
+    rule_logic: "domain is unique (case-insensitive) across records with a domain set"
+    failure_mode: "Two records for the same company split contacts and deals."
+    business_cost: "Inaccurate contact/deal counts. Enrichment hits the wrong record."
+    suggested_fix: "Turn on HubSpot's automatic duplicate check by domain. Merge the duplicates you already have."
+    customer_configurable: false
+    default_state: on
+
+  # ── MEDIUM ────────────────────────────────────────────────────────────────
+
+  - id: CO-020
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Annual revenue populated"
+    severity: MEDIUM
+    field: [annualrevenue]
+    rule_logic: "annualrevenue IS NOT NULL AND annualrevenue > 0"
+    failure_mode: "Cannot size or tier accounts for territory planning."
+    business_cost: "Named-account / enterprise programmes operate blind."
+    suggested_fix: "Fill in the missing ones from a data provider such as Clearbit or ZoomInfo. Make it required for accounts at opportunity stage."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-021
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Employee count populated"
+    severity: MEDIUM
+    field: [numberofemployees]
+    rule_logic: "numberofemployees IS NOT NULL AND numberofemployees > 0"
+    failure_mode: "Cannot classify SMB vs mid-market vs enterprise."
+    business_cost: "Segmentation, pricing tiers, and capacity planning are off."
+    suggested_fix: "Fill it in from a data provider when the account is created. Add it to your list of required fields."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-022
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Company type set"
+    severity: MEDIUM
+    field: [type]
+    rule_logic: "type IS NOT NULL AND type IS NOT EMPTY"
+    failure_mode: "Cannot distinguish prospects from customers, partners, or vendors."
+    business_cost: "Marketing sends acquisition emails to existing customers. Partners get prospecting cadences."
+    suggested_fix: "Set the type when the account is created. Add it to the onboarding checklist."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-023
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Country or region set"
+    severity: MEDIUM
+    field: [country]
+    rule_logic: "country IS NOT NULL AND country IS NOT EMPTY"
+    failure_mode: "Cannot assign accounts to geographic territories."
+    business_cost: "GDPR/data-residency compliance risk. Territory overlap and gaps."
+    suggested_fix: "Require a country when an account is created. Fill in the missing ones from the domain or a data provider."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-024
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "At least one associated contact"
+    severity: MEDIUM
+    field: [num_associated_contacts]
+    rule_logic: "num_associated_contacts IS NOT NULL AND num_associated_contacts >= 1"
+    failure_mode: "Company record with no contact - nobody to call or email."
+    business_cost: "Dead-end account. Sales cannot work it without a contact."
+    suggested_fix: "Link at least one contact before marking an account as active. Get an alert for accounts with no contacts."
+    customer_configurable: false
+    default_state: on
+
+  # ── LOW ───────────────────────────────────────────────────────────────────
+
+  - id: CO-030
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Lifecycle stage set"
+    severity: LOW
+    field: [lifecyclestage]
+    rule_logic: "lifecyclestage IS NOT NULL AND NOT EMPTY"
+    failure_mode: "Cannot track company through funnel stages."
+    business_cost: "Pipeline reports exclude this account from stage-based views."
+    suggested_fix: "Set the lifecycle stage when the account is created, automatically in HubSpot."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-031
+    risk:
+      business_impact: 1
+      base_confidence: 2
+      confidence_class: heuristic
+    name: "Last activity date recent (90-day rule)"
+    severity: LOW
+    field: [hs_last_sales_activity_date]
+    rule_logic: >
+      IF account is not a customer THEN
+        hs_last_sales_activity_date IS NOT NULL
+        AND days_since(hs_last_sales_activity_date) <= 90
+    failure_mode: "Prospect account with no recorded activity in 90+ days - likely going cold."
+    business_cost: "Stale pipeline. Deals at risk. Accounts may go dark without anyone noticing."
+    suggested_fix: "Start a follow-up task or email sequence when an account has had no activity for 60 days."
+    customer_configurable: true
+    default_state: on
+
+  - id: CO-032
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Create date present"
+    severity: LOW
+    field: [createdate]
+    rule_logic: "createdate IS NOT NULL"
+    failure_mode: "Cannot age or audit account history."
+    business_cost: "Cohort analysis and account age reports are incomplete."
+    suggested_fix: "Make sure HubSpot always records the create date. Check your import templates."
+    customer_configurable: false
+    default_state: on
+
+  # ── CONSISTENCY ───────────────────────────────────────────────────────────────
+
+  - id: CO-040
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Phone number format valid"
+    severity: MEDIUM
+    field: [phone]
+    rule_logic: "phone value (when present) contains 7–15 digits in a valid national or international format"
+    failure_mode: "Phone number exists but is malformed - can't be dialled or validated by auto-dialers."
+    business_cost: "Sales can't call the account. Outreach / Salesloft sequences reject the number."
+    suggested_fix: "Use one format for phone numbers when they are entered. Turn on HubSpot's phone number check in account settings."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-041
+    risk:
+      business_impact: 1
+      base_confidence: 4
+      confidence_class: policy
+    name: "Postal code format valid"
+    severity: LOW
+    field: [zip]
+    rule_logic: "postal code (when present) is 2–10 alphanumeric characters, optional hyphen/space suffix"
+    failure_mode: "Postal code has a value but doesn't match any recognisable format (US, UK, CA, etc.)."
+    business_cost: "Direct-mail and territory-assignment rules fail. Address-validation tools reject the record."
+    suggested_fix: "Check the format when an account is created. Fill in the missing ones from a data provider such as Clearbit or ZoomInfo."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-042
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Website URL format valid"
+    severity: MEDIUM
+    field: [website]
+    rule_logic: "website/domain value (when present) is a valid URL or domain - contains a dot, no spaces, valid structure"
+    failure_mode: "Website field has a value but isn't a valid URL - enrichment and link checks will fail."
+    business_cost: "Broken links in outreach tools. Clearbit/ZoomInfo can't resolve the domain."
+    suggested_fix: "Check that the website address is valid when an account is created. Remove spaces at the start and end."
+    customer_configurable: false
+    default_state: on
+
+  - id: CO-043
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Country name consistent format"
+    severity: LOW
+    field: [country]
+    rule_logic: "country values use a single consistent format - no mixing of abbreviations (US) with full names (United States) in the same dataset"
+    failure_mode: "Same country appears under multiple spellings - segmentation and territory rules produce duplicate buckets."
+    business_cost: "GDPR/data-residency filters miss records using an alternate spelling. Territory overlap in reporting."
+    suggested_fix: "Pick one way to write countries (two-letter code or full name) and update them all at once in HubSpot."
+    customer_configurable: false
+    default_state: on

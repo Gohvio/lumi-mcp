@@ -1,0 +1,45 @@
+Account ID,Account Name,Website,Industry,Account Owner Email,Billing Country,Last Modified Date
+001A00001,Company 01,https://www.company01.example/,Manufacturing,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00002,Company 02,https://www.company02.example/,Healthcare,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00003,Company 03,https://www.company03.example/,Retail,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00004,Company 04,https://www.company04.example/,Financial-Services,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00005,Company 05,https://www.company05.example/,Software,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00006,Company 06,https://www.company06.example/,Manufacturing,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00007,Company 07,https://www.company07.example/,Healthcare,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00008,Company 08,https://www.company08.example/,Retail,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00009,Company 09,https://www.company09.example/,Financial-Services,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00010,Company 10,https://www.company10.example/,Software,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00011,Company 11,https://www.company11.example/,Manufacturing,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00012,Company 12,https://www.company12.example/,Logistics,ana@seller.example,US,2026-11-28T09:00:00Z
+001A00013,Company 13,https://www.company13.example/,Logistics,ben@seller.example,US,2026-11-28T09:00:00Z
+001A00014,Company 14,https://www.company14.example/,Financial Services,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00015,Company 15,https://www.company15.example/,Software,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00016,Company 16,https://www.company16.example/,Manufacturing,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00017,Company 17,https://www.company17.example/,Healthcare,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00018,Company 18,https://www.company18.example/,Retail,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00019,Company 19,https://www.company19.example/,Financial Services,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00020,Company 20,https://www.company20.example/,Software,dee@seller.example,US,2026-11-20T10:00:00Z
+001A00021,Company 21,https://www.company21.example/,Manufacturing,dee@seller.example,US,2026-11-20T10:00:00Z
+001A00022,Company 22,https://www.company22.example/,Healthcare,dee@seller.example,US,2026-11-20T10:00:00Z
+001A00023,Company 23,https://www.company23.example/,Retail,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00024,Company 24,https://www.company24.example/,Financial Services,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00025,Company 25,https://www.company25.example/,Software,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00026,Company 26,https://www.company26.example/,Manufacturing,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00027,Company 27,https://www.company27.example/,Healthcare,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00028,Company 28,https://www.company28.example/,Retail,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00029,Company 29,https://www.company29.example/,Financial Services,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00030,Company 30,https://www.company30.example/,Software,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00031,Company 31,https://www.company31.example/,Manufacturing,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00032,Company 32,https://www.company32.example/,Healthcare,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00033,Company 33,https://www.company33.example/,Retail,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00034,Company 34,https://www.company34.example/,Financial Services,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00035,Company 35,https://www.company35.example/,Software,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00036,Company 36,https://www.company36.example/,Manufacturing,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00037,Company 37,https://www.company37.example/,Healthcare,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00038,Company 38,https://www.company38.example/,Retail,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00039,Company 39,https://www.company39.example/,Financial Services,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00040,Company 40,https://www.company40.example/,Software,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00041,Company 41,https://www.company41.example/,Manufacturing,cy@seller.example,US,2026-11-20T10:00:00Z
+001A00042,Company 42,https://www.company42.example/,Healthcare,ana@seller.example,US,2026-11-20T10:00:00Z
+001A00043,Company 43,https://www.company43.example/,Retail,ben@seller.example,US,2026-11-20T10:00:00Z
+001A00044,Company 44,https://www.company44.example/,Financial Services,cy@seller.example,US,2026-11-20T10:00:00Z

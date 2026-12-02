@@ -1,0 +1,7 @@
+# Demo installation: files only. No CRM credentials are configured.
+hubspot:
+  enabled: false
+salesforce:
+  enabled: false
+files:
+  allowed_paths: [../data]

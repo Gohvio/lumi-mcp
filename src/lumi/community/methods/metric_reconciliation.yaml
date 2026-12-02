@@ -1,0 +1,13 @@
+id: metric_reconciliation
+version: 1
+title: Reconciling one metric across systems
+summary: Compute the business's own definition in each source with the same code, then explain the gap record by record.
+steps:
+  - Use the business's approved definition (layer 2). If it has no compute block, ask for one; never assume a formula.
+  - Apply the same filters, period and aggregate to every source.
+  - Report each source's value, the record count behind it, and the gap.
+  - Explain the gap with records - included in one source only, or included in both with different values.
+  - Name the definition version used, so the same question next month can be reproduced.
+examples:
+  - given: {definition: "sum(amount) where stage = Closed Won", a_total: 100, b_total: 90}
+    expect: {gap: 10}

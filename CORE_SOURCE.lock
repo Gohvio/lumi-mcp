@@ -1,0 +1,102 @@
+{
+  "source_repo": "Gohvio/-mvp (private)",
+  "source_commit": "5b20da20c33e9095771b7237218490e4a52cb8d7",
+  "transform": "package prefix gohvio_core. on guardrails|dictionary|knowledge imports",
+  "files": [
+    {
+      "path": "guardrails/__init__.py",
+      "source_sha256": "8f09560a803df5cc24563691f150d93375de51df331178714a992395d3152a1c",
+      "mirror_sha256": "8f09560a803df5cc24563691f150d93375de51df331178714a992395d3152a1c"
+    },
+    {
+      "path": "guardrails/rules_engine.py",
+      "source_sha256": "c57b670227bafe8728ab8630fcf95348985f73be035a88655bb22b8a761ea29c",
+      "mirror_sha256": "58cc2e5b0dc17bb83cc05175a918b0f01b88234faf54f2b373faa7783b309572"
+    },
+    {
+      "path": "guardrails/safe_regex.py",
+      "source_sha256": "6826c91a9cbc235fff010e325624cbd91d7444a0424dbbb16caa242364664b1b",
+      "mirror_sha256": "6826c91a9cbc235fff010e325624cbd91d7444a0424dbbb16caa242364664b1b"
+    },
+    {
+      "path": "guardrails/risk_score.py",
+      "source_sha256": "4d9d6d21c83436852b169e7379fad09474b1e3b5d887854e746e1b8592704be1",
+      "mirror_sha256": "4d9d6d21c83436852b169e7379fad09474b1e3b5d887854e746e1b8592704be1"
+    },
+    {
+      "path": "guardrails/currency.py",
+      "source_sha256": "e23db06e06832254fd2e1e4372e25d01e4b3c520c08cd29127f3f1cdc51c9b2d",
+      "mirror_sha256": "e23db06e06832254fd2e1e4372e25d01e4b3c520c08cd29127f3f1cdc51c9b2d"
+    },
+    {
+      "path": "guardrails/cross_file.py",
+      "source_sha256": "00602ce96767fc2776d525941c52cb58b4e1ed71a511439e587080b9cff0fea5",
+      "mirror_sha256": "53a94908a26cfc86bc3846baf388a96404504a77be09bd9cf59593c8c4f0581d"
+    },
+    {
+      "path": "guardrails/catalog_evaluator.py",
+      "source_sha256": "93fee3bccdb867150a94652ea4e92e3b82635e6205a83d593a754495cb320a9c",
+      "mirror_sha256": "93fee3bccdb867150a94652ea4e92e3b82635e6205a83d593a754495cb320a9c"
+    },
+    {
+      "path": "guardrails/salesforce_mapping.py",
+      "source_sha256": "8e6f64dafa7de3b02ef785f4c9b854c0fcf1ccdc34369a4278cbb883a0cb0aa4",
+      "mirror_sha256": "8e6f64dafa7de3b02ef785f4c9b854c0fcf1ccdc34369a4278cbb883a0cb0aa4"
+    },
+    {
+      "path": "guardrails/list_diagnostics.py",
+      "source_sha256": "764e427b32b9aa163843533c6a32fde1e6d913d0070aea29c893d268e64b6ca0",
+      "mirror_sha256": "764e427b32b9aa163843533c6a32fde1e6d913d0070aea29c893d268e64b6ca0"
+    },
+    {
+      "path": "guardrails/ownership.py",
+      "source_sha256": "bc3881f0fcdd8584cebdfe84136e945c3b0c0fcbfbaff99f9283484bfdb64339",
+      "mirror_sha256": "bc3881f0fcdd8584cebdfe84136e945c3b0c0fcbfbaff99f9283484bfdb64339"
+    },
+    {
+      "path": "guardrails/department_playbooks.py",
+      "source_sha256": "93d006c89ae8a67289afdca3f4cc18a73733caf34eb7013f66f16632648415bf",
+      "mirror_sha256": "93d006c89ae8a67289afdca3f4cc18a73733caf34eb7013f66f16632648415bf"
+    },
+    {
+      "path": "guardrails/catalog-v1.yaml",
+      "source_sha256": "6bae47e171b797c249cdfb5b3a1fccb088f05fd750612720b09951085550ef50",
+      "mirror_sha256": "6bae47e171b797c249cdfb5b3a1fccb088f05fd750612720b09951085550ef50"
+    },
+    {
+      "path": "guardrails/catalog-salesforce-v1.yaml",
+      "source_sha256": "e7f265f339c09213daa0424f679f6f200c9f1793c75d98ff739135addb60ef2b",
+      "mirror_sha256": "e7f265f339c09213daa0424f679f6f200c9f1793c75d98ff739135addb60ef2b"
+    },
+    {
+      "path": "guardrails/catalog-companies-v1.yaml",
+      "source_sha256": "d270d0bbae958f19f920f94ff179fcfd1289348df9dd00c314acd01938c45681",
+      "mirror_sha256": "d270d0bbae958f19f920f94ff179fcfd1289348df9dd00c314acd01938c45681"
+    },
+    {
+      "path": "dictionary/__init__.py",
+      "source_sha256": "6b6603b44fdac14502973c472ed856e4d15755f5654d1b73a6daa9b0c1600e24",
+      "mirror_sha256": "6b6603b44fdac14502973c472ed856e4d15755f5654d1b73a6daa9b0c1600e24"
+    },
+    {
+      "path": "dictionary/core.py",
+      "source_sha256": "6b58bb991c7745369942f9d0cbeaf311eee4dd3f942db5994c4471ddc89972cf",
+      "mirror_sha256": "6b58bb991c7745369942f9d0cbeaf311eee4dd3f942db5994c4471ddc89972cf"
+    },
+    {
+      "path": "dictionary/glossary.py",
+      "source_sha256": "6148a4a9567e9fd2ace4dd6023c841d8f83437b3461931cf277bbed600bc7346",
+      "mirror_sha256": "6148a4a9567e9fd2ace4dd6023c841d8f83437b3461931cf277bbed600bc7346"
+    },
+    {
+      "path": "knowledge/__init__.py",
+      "source_sha256": "f45d051f71e31d79055a64908515519e8ef1339874836ab4f9717f2edbeff380",
+      "mirror_sha256": "b3f208bc4ad8216c402d6a370d3cacff27d08fd4fb46a7464f0cb39faf433371"
+    },
+    {
+      "path": "knowledge/ops_knowledge.yaml",
+      "source_sha256": "fdef865e0db774c5785ff57bd26958b3099358af5ecd3b14078ac550861e5f83",
+      "mirror_sha256": "fdef865e0db774c5785ff57bd26958b3099358af5ecd3b14078ac550861e5f83"
+    }
+  ]
+}

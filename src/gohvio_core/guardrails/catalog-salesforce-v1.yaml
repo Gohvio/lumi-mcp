@@ -1,0 +1,1329 @@
+# Gohvio Salesforce Field-Mapping Catalog - v1.0
+#
+# Owner: Emily (founder) · Kian (COS - Claude agent)
+# Generated: 2026-08-29
+# Ships with: v33.0 (Salesforce integration)
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# WHY THIS FILE IS A MAPPING CATALOG, NOT A SECOND RULES CATALOG
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# Salesforce is CRM. The hygiene questions catalog-v1.yaml asks ("is there an
+# email?", "is the deal owned?", "has anyone touched this in 60 days?") are the
+# SAME questions for Salesforce. What differs is the field NAMES and a handful
+# of structural facts about the platform.
+#
+# So this file does not restate the GR-XXX rules with Salesforce spellings.
+# Copying 30 rules into a parallel file guarantees the two copies drift, and
+# Gohvio already has one live example of exactly that failure (the partner
+# commission tier bands, where the signed contract and the HubSpot build spec
+# disagree on bracket widths because the numbers were written twice).
+#
+# Instead this file contains four things:
+#
+#   1. object_map  - which Salesforce object plays which Gohvio logical role
+#   2. field_map   - Salesforce API name → the logical name catalog-v1.yaml uses
+#   3. value_map   - Salesforce picklist values → Gohvio's normalised values
+#   4. templates   - the SF-XXX rules that have NO HubSpot equivalent, because
+#                    they describe problems that can only exist in Salesforce
+#
+# Sections 1–3 make the existing GR-XXX catalog work unchanged on Salesforce
+# data. Section 4 adds what HubSpot cannot express.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# CONSUMERS
+# ─────────────────────────────────────────────────────────────────────────────
+#
+#   * backend/guardrails/salesforce_mapping.py
+#       Loads this file and extends catalog_evaluator.COLUMN_ALIASES so an
+#       uploaded Salesforce export resolves against the CRM catalog.
+#
+#   * supabase/functions/salesforce-analyze/index.ts
+#       The LIVE connector path. It does not read this YAML (edge functions are
+#       Deno and have no access to the Python backend), but its 15 flag IDs are
+#       mirrored in `templates:` below under `connector_flag_id:`. If you change
+#       a rule here, change it there too, and vice versa. That cross-reference
+#       is the whole point - the uploaded-file path and the connected path must
+#       not tell the customer two different stories about the same org.
+#
+#   * Lumi at runtime, via the gohvio-hubspot-integration sister skill
+#       (a gohvio-salesforce-integration skill is the natural follow-on; until
+#       it exists, this file is the field reference.)
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# SEVERITY RUBRIC - identical to catalog-v1.yaml, deliberately
+# ─────────────────────────────────────────────────────────────────────────────
+#   BLOCKER - data unusable downstream; routing / billing / closing breaks
+#   HIGH    - routing or attribution errors; critical reports produce wrong numbers
+#   MEDIUM  - dashboards remain functional but distorted
+#   LOW     - cosmetic, governance, advisory
+
+catalog:
+  version: "1.0"
+  generated_at: "2026-08-29"
+  kind: field_mapping           # NOT `rules` - see header
+  source_type: crm              # Salesforce exports classify as `crm` in utils/source_detector.py
+  provider: salesforce
+  pairs_with: "catalog-v1.yaml"
+  mirrors_connector: "supabase/functions/salesforce-analyze/index.ts"
+  total_field_mappings: 49
+  total_sf_only_rules: 15
+  total_not_applicable: 7
+
+severity_levels: [BLOCKER, HIGH, MEDIUM, LOW]
+departments:     [marketing, sales, shared]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 1. OBJECT MAP
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# Gohvio's logical object types come from HubSpot's model: Contact, Company,
+# Deal, Campaign. Salesforce does not map onto that one-to-one, and the places
+# it fails to map are the places customers get hurt.
+
+object_map:
+
+  - salesforce_object: Contact
+    gohvio_logical: Contact
+    note: >
+      Closest match. A Salesforce Contact is a person attached to an Account.
+      Unlike HubSpot, a Contact CANNOT exist without an Account unless the org
+      has enabled private contacts - and a private contact is invisible to every
+      account-level report. See SF-004.
+
+  - salesforce_object: Lead
+    gohvio_logical: Contact
+    note: >
+      THE structural difference between the two CRMs. HubSpot has one person
+      object with a `lifecyclestage` field. Salesforce has TWO person objects
+      and a one-way conversion event between them.
+
+      Consequences Gohvio must handle:
+        * The same human can legitimately exist as both a Lead and a Contact
+          at the same time (pre- and post-conversion, or via two entry points).
+          Deduplicating them blindly destroys real records. See SF-003.
+        * Converted Leads are NOT deleted. They stay in the Lead table with
+          IsConverted = true forever. Any count of "leads" that does not filter
+          IsConverted = false is inflated, often by years of history.
+        * There is no `lifecyclestage`. Lead.Status plus IsConverted plus
+          "does an Opportunity exist" is the closest reconstruction, and it is
+          a reconstruction, not a field. See field_map → lifecyclestage.
+
+  - salesforce_object: Account
+    gohvio_logical: Company
+    note: >
+      Maps cleanly EXCEPT that Salesforce has no domain field. HubSpot's
+      Company.domain is a soft unique key; Salesforce's Account.Website is free
+      text ("acme.com", "www.acme.com", "https://acme.com/en", "Acme Corp
+      website"). Any domain-based match must normalise first and must expose
+      that a name-only match is lower confidence.
+
+  - salesforce_object: Opportunity
+    gohvio_logical: Deal
+    note: >
+      Maps cleanly. Note StageName is a picklist of LABELS in report exports and
+      of API values over REST - the two can differ. See value_map.
+
+  - salesforce_object: Campaign
+    gohvio_logical: Campaign
+    note: >
+      Maps cleanly, and better than HubSpot's - Salesforce Campaign has a native
+      ParentId, so campaign hierarchy is a real field rather than a naming
+      convention. This is the one place Salesforce is structurally ahead.
+
+  - salesforce_object: CampaignMember
+    gohvio_logical: Campaign
+    note: >
+      No HubSpot equivalent as a first-class object. This is the join between a
+      Lead/Contact and a Campaign, and it carries FirstRespondedDate - the
+      nearest thing Salesforce has to HubSpot's `recent_conversion_date`.
+
+  - salesforce_object: User
+    gohvio_logical: Owner
+    note: >
+      OwnerId points here - OR to a Group (a queue). See SF-002. This is the
+      single most under-appreciated Salesforce gotcha in data quality work:
+      "owner is populated" and "a human owns this" are different statements.
+
+  - salesforce_object: Task / Event
+    gohvio_logical: Activity
+    note: >
+      Not pulled in v1. LastActivityDate on the parent record is a rollup of
+      these and is sufficient for staleness rules.
+
+  - salesforce_object: RecordType
+    gohvio_logical: null
+    note: >
+      DO NOT MAP. Name collision hazard. Gohvio's logical `record_type` column
+      means "which object is this row" (Contact / Deal / Lead). Salesforce's
+      RecordTypeId means "which page layout and picklist variant applies to this
+      record" - e.g. an Opportunity org with "New Business" and "Renewal" record
+      types. Auto-mapping RecordTypeId onto record_type silently shreds the
+      per-object split in catalog_evaluator.split_by_record_type().
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 2. FIELD MAP
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# `logical` is the key catalog-v1.yaml rules reference and the key in
+# catalog_evaluator.COLUMN_ALIASES.
+#
+# `salesforce` lists the API name(s). Report exports use LABELS, so `export_label`
+# lists the column header a customer's downloaded .csv/.xlsx will actually have.
+# Both are registered as aliases - the loader adds every spelling.
+#
+# `confidence`:
+#   exact       - same meaning, same semantics, safe to score
+#   approximate - close enough to score, but the note explains the drift
+#   derived     - Gohvio computes it; there is no such field in Salesforce
+#   custom      - no standard field exists; customers usually have a custom one,
+#                 and the rule must be NOT_APPLICABLE rather than FAIL if absent
+
+field_map:
+
+  # ── Identity ──────────────────────────────────────────────────────────────
+
+  - logical: record_id
+    salesforce: [Id]
+    export_label: ["Record ID", "Lead ID", "Contact ID", "Account ID", "Opportunity ID"]
+    objects: [Lead, Contact, Account, Opportunity, Campaign]
+    type: id
+    confidence: exact
+    gotcha: >
+      Salesforce IDs come in two forms: 15-character CASE-SENSITIVE and
+      18-character case-safe. They refer to the same record. The REST API returns
+      18; report exports and older integrations return 15. Joining a 15-char
+      export against an 18-char export produces zero matches and looks like a
+      data loss event. Gohvio truncates both to 15 for comparison and stores 18.
+      See SF-008.
+
+  - logical: email
+    salesforce: [Email]
+    export_label: ["Email", "Email Address"]
+    objects: [Lead, Contact]
+    type: email
+    confidence: exact
+    gotcha: >
+      NOT unique in Salesforce. HubSpot enforces one contact per email; Salesforce
+      does not enforce anything unless the admin added a duplicate rule. Duplicate
+      email on Contact is a normal, common, genuine finding here - not a bug in
+      Gohvio's detector. See SF-009.
+
+  - logical: firstname
+    salesforce: [FirstName]
+    export_label: ["First Name"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: exact
+    gotcha: "Optional in Salesforce. Only LastName is required."
+
+  - logical: lastname
+    salesforce: [LastName]
+    export_label: ["Last Name"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: exact
+    gotcha: >
+      Platform-required. A rule "lastname is present" will return zero failures
+      forever. Do not ship it as a finding - it wastes the customer's attention
+      on something the platform already guarantees.
+
+  - logical: name
+    salesforce: [Name]
+    export_label: ["Full Name", "Name", "Account Name", "Opportunity Name", "Campaign Name"]
+    objects: [Lead, Contact, Account, Opportunity, Campaign]
+    type: string
+    confidence: exact
+    gotcha: >
+      On Lead and Contact, Name is a read-only FORMULA (FirstName + LastName).
+      It cannot be written to and it cannot be filtered on efficiently in SOQL.
+      On Account / Opportunity / Campaign it is a real, required, writable field.
+
+  - logical: jobtitle
+    salesforce: [Title]
+    export_label: ["Title"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: exact
+    gotcha: "Free text. Same normalisation problem as HubSpot's jobtitle."
+
+  - logical: company
+    salesforce: [Company, Account.Name, Name]
+    export_label: ["Company", "Company / Account", "Account Name"]
+    objects: [Lead, Contact, Account]
+    type: string
+    confidence: approximate
+    gotcha: >
+      Three different things wearing one name.
+      On Lead, `Company` is a REQUIRED free-text field - always populated, often
+      garbage ("n/a", "self", "asdf"), and NOT linked to any Account.
+      On Contact, the company is Account.Name via the AccountId lookup - a real
+      relationship.
+      On Account, it is `Name`.
+      A rule that treats Lead.Company as evidence of an account relationship is
+      wrong. It is evidence of a text box.
+
+  - logical: associated_company
+    salesforce: [AccountId]
+    export_label: ["Account ID", "Account"]
+    objects: [Contact, Opportunity]
+    type: id
+    confidence: exact
+    gotcha: >
+      Null on a Contact means a "private contact" - visible on the contact record
+      but absent from every account rollup, ABM list and account-based report.
+      Null on an Opportunity is rarer and worse. See SF-004.
+      Leads have NO AccountId at all; that is by design, not a data gap.
+
+  - logical: associated_contacts
+    salesforce: [OpportunityContactRole]
+    export_label: ["Contact Roles"]
+    objects: [Opportunity]
+    type: relationship
+    confidence: approximate
+    gotcha: >
+      A separate junction object, not a field. Requires its own query. An
+      Opportunity with no Contact Roles cannot be attributed to any person, which
+      breaks multi-touch attribution completely and silently. See SF-005.
+
+  - logical: hubspot_owner_id
+    salesforce: [OwnerId]
+    export_label: ["Owner", "Owner ID", "Lead Owner", "Opportunity Owner", "Account Owner"]
+    objects: [Lead, Contact, Account, Opportunity, Campaign]
+    type: id
+    confidence: approximate
+    gotcha: >
+      Platform-required - NEVER null. A "missing owner" rule ported from HubSpot
+      returns zero failures forever and gives false comfort.
+      The real Salesforce failure is different: OwnerId may point at a QUEUE
+      (a Group, Id prefix 00G) rather than a User (prefix 005). A queued record
+      is owned by nobody in particular and routinely rots. See SF-002.
+      Second failure: owner is an inactive User (IsActive = false) - a departed
+      rep. The field is populated, the person left in March.
+
+  # ── Lifecycle & funnel ────────────────────────────────────────────────────
+
+  - logical: lifecyclestage
+    salesforce: []
+    export_label: []
+    objects: [Lead, Contact]
+    type: enumeration
+    confidence: derived
+    gotcha: >
+      SALESFORCE HAS NO LIFECYCLE STAGE FIELD. This is not an oversight in this
+      mapping - the field does not exist.
+
+      Gohvio reconstructs it:
+        Lead,    IsConverted = false                  → 'lead'
+        Lead,    Status in MQL_NORMS                  → 'marketingqualifiedlead'
+        Lead,    IsConverted = true                   → 'salesqualifiedlead'
+        Contact, no Opportunity                       → 'salesqualifiedlead'
+        Contact, open Opportunity                     → 'opportunity'
+        Contact, Closed Won Opportunity               → 'customer'
+
+      Every GR-XXX rule that depends on `lifecyclestage` must therefore report
+      NOT_APPLICABLE - not FAIL - when the customer has no custom stage field
+      and Gohvio is working from a flat export with no Opportunity tab. Scoring
+      a customer 0% for lacking a field their CRM does not have is the exact
+      failure mode the 18 May source-detection bug report was written about.
+
+      If the customer HAS a custom field, it is usually one of the names in
+      `custom_field_candidates` below and Gohvio should ask rather than assume.
+    custom_field_candidates:
+      - Lifecycle_Stage__c
+      - LifecycleStage__c
+      - Funnel_Stage__c
+      - Stage__c
+      - pi__Persona__c            # Pardot / Account Engagement
+      - Marketing_Stage__c
+
+  - logical: hs_lead_status
+    salesforce: [Status]
+    export_label: ["Lead Status", "Status"]
+    objects: [Lead]
+    type: enumeration
+    confidence: exact
+    gotcha: >
+      Standard values vary by org - Salesforce ships "Open - Not Contacted",
+      "Working - Contacted", "Closed - Converted", "Closed - Not Converted", and
+      admins rename them constantly. Do not hardcode. See value_map.
+      Only exists on Lead. Contacts have no status field.
+
+  - logical: hs_lifecyclestage_marketingqualifiedlead_date
+    salesforce: []
+    export_label: ["MQL Date"]
+    objects: [Lead, Contact]
+    type: datetime
+    confidence: custom
+    gotcha: >
+      No standard field. Salesforce does not timestamp stage transitions the way
+      HubSpot does. Customers who need it build it, usually as MQL_Date__c set by
+      a Flow or by Pardot. If absent, the rule is NOT_APPLICABLE.
+    custom_field_candidates: [MQL_Date__c, MQL_Datetime__c, Became_MQL__c, pi__Pardot_Last_Scored_At__c]
+
+  - logical: hs_lifecyclestage_salesqualifiedlead_date
+    salesforce: [ConvertedDate]
+    export_label: ["Converted Date"]
+    objects: [Lead]
+    type: date
+    confidence: approximate
+    gotcha: >
+      ConvertedDate is the closest standard analogue - the moment marketing
+      handed the record to sales. It is a DATE, not a datetime, so hour-level
+      SLA rules cannot use it. It is also only present on converted Leads, so it
+      is unavailable for anyone who entered as a Contact directly.
+
+  - logical: hs_lifecyclestage_customer_date
+    salesforce: []
+    export_label: []
+    objects: [Account]
+    type: datetime
+    confidence: derived
+    gotcha: >
+      Derived as MIN(Opportunity.CloseDate) where IsWon = true for the Account.
+      Requires the Opportunity data to be present. In a single-tab Contact export
+      it cannot be computed and the rule must be NOT_APPLICABLE.
+    custom_field_candidates: [Customer_Since__c, First_Closed_Won_Date__c]
+
+  - logical: recent_conversion_date
+    salesforce: [CampaignMember.FirstRespondedDate]
+    export_label: ["First Responded Date"]
+    objects: [Lead, Contact]
+    type: date
+    confidence: approximate
+    gotcha: >
+      Requires CampaignMember. "Responded" in Salesforce means HasResponded was
+      flipped - which the customer's own process defines. It is not equivalent to
+      HubSpot's form-fill conversion, and comparing the two numbers across a
+      migration will not reconcile. Say so rather than letting the customer
+      discover it in a board meeting.
+
+  # ── Deal / Opportunity ────────────────────────────────────────────────────
+
+  - logical: dealstage
+    salesforce: [StageName]
+    export_label: ["Stage", "Opportunity Stage"]
+    objects: [Opportunity]
+    type: enumeration
+    confidence: exact
+    gotcha: >
+      Platform-required - never null. The HubSpot "deal stage missing" rule
+      returns zero forever; drop it rather than ship a permanent green tick.
+      REST returns the picklist API value; report exports return the LABEL.
+      These are frequently different strings for the same stage.
+
+  - logical: amount
+    salesforce: [Amount]
+    export_label: ["Amount", "Opportunity Amount"]
+    objects: [Opportunity]
+    type: currency
+    confidence: exact
+    gotcha: >
+      In a MULTI-CURRENCY org, Amount is in the record's CurrencyIsoCode, not the
+      corporate currency. Summing Amount across currencies produces a number that
+      is wrong and looks right. Use convertCurrency(Amount) in SOQL, or pull
+      CurrencyIsoCode and convert explicitly. See SF-013.
+      Also: if the org uses Products/Line Items, Amount becomes a read-only
+      rollup of the line items and cannot be written back.
+
+  - logical: arr_amount
+    salesforce: []
+    export_label: ["ARR", "Annual Recurring Revenue"]
+    objects: [Opportunity]
+    type: currency
+    confidence: custom
+    gotcha: "No standard field. ARR__c / MRR__c / Annual_Value__c are typical."
+    custom_field_candidates: [ARR__c, Annual_Recurring_Revenue__c, MRR__c, Annual_Value__c]
+
+  - logical: closedate
+    salesforce: [CloseDate]
+    export_label: ["Close Date"]
+    objects: [Opportunity]
+    type: date
+    confidence: exact
+    gotcha: >
+      Platform-required, so "missing close date" is not a possible finding.
+      The real finding is a close date in the PAST on an OPEN opportunity -
+      the single most common cause of a forecast that nobody believes. See SF-006.
+
+  - logical: closed_lost_reason
+    salesforce: []
+    export_label: ["Closed Lost Reason", "Loss Reason"]
+    objects: [Opportunity]
+    type: enumeration
+    confidence: custom
+    gotcha: "Custom in Salesforce as in HubSpot. Near-universal but never standard."
+    custom_field_candidates: [Loss_Reason__c, Closed_Lost_Reason__c, Reason_Lost__c]
+
+  # ── Source & attribution ──────────────────────────────────────────────────
+
+  - logical: hs_analytics_source
+    salesforce: [LeadSource]
+    export_label: ["Lead Source"]
+    objects: [Lead, Contact, Opportunity]
+    type: enumeration
+    confidence: approximate
+    gotcha: >
+      LeadSource is FIRST-TOUCH by convention only. Salesforce does not stamp it,
+      lock it, or prevent a rep overwriting it - and reps overwrite it. Treat a
+      LeadSource value as an assertion by whoever last edited the record, not as
+      a system-captured fact. HubSpot's hs_analytics_source is system-set and
+      genuinely immutable; the two are not interchangeable even though they look
+      it in a side-by-side field map.
+      Note there is a SECOND field, Opportunity.LeadSource, which is copied at
+      conversion and then diverges forever.
+
+  - logical: hs_latest_source
+    salesforce: []
+    export_label: []
+    objects: [Lead, Contact]
+    type: enumeration
+    confidence: custom
+    gotcha: >
+      No standard last-touch field. Pardot / Account Engagement orgs have
+      pi__* fields; Marketing Cloud orgs have their own. Absent → NOT_APPLICABLE.
+    custom_field_candidates: [Most_Recent_Source__c, Last_Touch_Source__c, pi__utm_source__c]
+
+  - logical: hs_analytics_first_utm_campaign
+    salesforce: []
+    export_label: ["First Touch Campaign"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: custom
+    custom_field_candidates: [First_Touch_Campaign__c, pi__campaign__c, utm_campaign__c]
+    gotcha: "Salesforce captures no UTMs natively. Every UTM field is custom or Pardot."
+
+  - logical: hs_latest_utm_campaign
+    salesforce: []
+    export_label: ["Last Touch Campaign"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: custom
+    custom_field_candidates: [Last_Touch_Campaign__c, Most_Recent_Campaign__c]
+    gotcha: "As above."
+
+  - logical: parent_program_id
+    salesforce: [ParentId]
+    export_label: ["Parent Campaign"]
+    objects: [Campaign]
+    type: id
+    confidence: exact
+    gotcha: >
+      Salesforce is BETTER than HubSpot here - hierarchy is a real lookup, not a
+      naming convention. Guard against cycles: Salesforce permits a five-level
+      hierarchy and does not prevent a self-reference on every path. See SF-014.
+
+  # ── Engagement & staleness ────────────────────────────────────────────────
+
+  - logical: hs_last_sales_activity_date
+    salesforce: [LastActivityDate]
+    export_label: ["Last Activity", "Last Activity Date"]
+    objects: [Lead, Contact, Account, Opportunity]
+    type: date
+    confidence: approximate
+    gotcha: >
+      A read-only rollup of the most recent CLOSED Task or past Event. It does
+      NOT move when a rep sends an untracked email, logs nothing, or has a call
+      that never becomes a Task. Absence of activity here is evidence of absence
+      of LOGGING, which is a weaker claim than absence of WORK. Phrase findings
+      accordingly - telling a sales leader their team did nothing for 60 days,
+      when the truth is their team logged nothing for 60 days, destroys trust in
+      the whole report.
+      Also note LastModifiedDate is NOT a substitute: an integration touching the
+      record refreshes it and makes a dead record look alive.
+
+  # ── Compliance & deliverability ───────────────────────────────────────────
+
+  - logical: hs_email_optout
+    salesforce: [HasOptedOutOfEmail]
+    export_label: ["Email Opt Out"]
+    objects: [Lead, Contact]
+    type: bool
+    confidence: exact
+    gotcha: >
+      Same compliance weight as HubSpot's. NEVER write to this field, in either
+      direction, under any circumstance. Gohvio's write-back path must exclude it
+      by name, not by policy.
+      Salesforce ALSO has DoNotCall and, in some orgs, an Individual object
+      holding consent - a contact can be opted out at the Individual level while
+      HasOptedOutOfEmail reads false.
+
+  - logical: marketing_status
+    salesforce: []
+    export_label: []
+    objects: [Lead, Contact]
+    type: enumeration
+    confidence: custom
+    gotcha: >
+      No standard field. Pardot orgs have pi__Opted_Out__c and a Mailable
+      concept; others use a custom checkbox. Unlike HubSpot there is no billing
+      consequence, so it is far more often absent.
+    custom_field_candidates: [pi__Opted_Out__c, Marketing_Status__c, Mailable__c]
+
+  - logical: hs_email_hard_bounce_reason
+    salesforce: [EmailBouncedReason]
+    export_label: ["Email Bounced Reason"]
+    objects: [Lead, Contact]
+    type: string
+    confidence: exact
+    gotcha: >
+      Populated only if the org uses Salesforce-native email or a tool that
+      writes back to it. Pairs with EmailBouncedDate. Null does not mean
+      "delivers fine", it usually means "nothing has ever reported back".
+
+  # ── Firmographics & geography ─────────────────────────────────────────────
+
+  - logical: country
+    salesforce: [Country, MailingCountry, BillingCountry]
+    export_label: ["Country", "Mailing Country", "Billing Country"]
+    objects: [Lead, Contact, Account]
+    type: string
+    confidence: approximate
+    gotcha: >
+      Three separate fields, and which one matters depends on the object.
+      If the org enabled State & Country Picklists there is ALSO a CountryCode
+      field, and the text field becomes a derived label - writing to the text
+      field then silently fails. Check for CountryCode before normalising.
+
+  - logical: website
+    salesforce: [Website]
+    export_label: ["Website"]
+    objects: [Account, Lead]
+    type: string
+    confidence: approximate
+    gotcha: >
+      There is NO domain field on Account. Website is free text and holds
+      "acme.com", "www.acme.com", "https://acme.com/en-gb", and occasionally a
+      sentence. Every domain match must normalise (strip scheme, strip www,
+      strip path, lowercase) and must guard the substring case - a LIKE on
+      '%acme.com%' matches notacme.com. salesforce-compare/index.ts implements
+      the dot-boundary guard; any Python-side matcher must do the same.
+
+  - logical: industry
+    salesforce: [Industry]
+    export_label: ["Industry"]
+    objects: [Account, Lead]
+    type: enumeration
+    confidence: exact
+    gotcha: "Standard picklist, universally customised. Never assume the value set."
+
+  - logical: renewal_date
+    salesforce: []
+    export_label: ["Renewal Date"]
+    objects: [Account]
+    type: date
+    confidence: custom
+    custom_field_candidates: [Renewal_Date__c, Contract_End_Date__c, Next_Renewal__c]
+    gotcha: "Standard Contract object exists but is rarely used; custom field is the norm."
+
+  - logical: csm_owner
+    salesforce: []
+    export_label: ["CSM", "CSM Owner"]
+    objects: [Account]
+    type: id
+    confidence: custom
+    custom_field_candidates: [CSM__c, CSM_Owner__c, Customer_Success_Manager__c]
+    gotcha: "A second User lookup alongside OwnerId. Custom everywhere."
+
+  # ── Salesforce-only fields with no HubSpot logical equivalent ─────────────
+  #
+  # These get logical names prefixed `sf_` so they cannot collide with the
+  # HubSpot-derived namespace.
+
+  - logical: sf_is_converted
+    salesforce: [IsConverted]
+    export_label: ["Converted"]
+    objects: [Lead]
+    type: bool
+    confidence: exact
+    gotcha: >
+      The most important filter in the entire Salesforce schema. Omitting
+      IsConverted = false from a lead count is the number one cause of a
+      Salesforce lead figure that does not match anybody's expectation.
+
+  - logical: sf_converted_opportunity_id
+    salesforce: [ConvertedOpportunityId]
+    export_label: ["Converted Opportunity ID"]
+    objects: [Lead]
+    type: id
+    confidence: exact
+    gotcha: >
+      Null on a converted lead is legal - the rep ticked "do not create an
+      opportunity". It is also the clearest signal in the CRM that a qualified
+      lead was converted into nothing. See SF-001.
+
+  - logical: sf_converted_contact_id
+    salesforce: [ConvertedContactId]
+    export_label: ["Converted Contact ID"]
+    objects: [Lead]
+    type: id
+    confidence: exact
+
+  - logical: sf_converted_account_id
+    salesforce: [ConvertedAccountId]
+    export_label: ["Converted Account ID"]
+    objects: [Lead]
+    type: id
+    confidence: exact
+
+  - logical: sf_is_won
+    salesforce: [IsWon]
+    export_label: ["Won"]
+    objects: [Opportunity]
+    type: bool
+    confidence: exact
+    gotcha: "Derived from the stage's own IsWon flag. Trust this over string-matching StageName."
+
+  - logical: sf_is_closed
+    salesforce: [IsClosed]
+    export_label: ["Closed"]
+    objects: [Opportunity]
+    type: bool
+    confidence: exact
+    gotcha: >
+      Use IsClosed, never `StageName != 'Closed Won'`. Orgs rename stages and add
+      several closed stages ("Closed Lost", "Disqualified", "Closed - No Decision");
+      string matching misses them and inflates open pipeline.
+
+  - logical: sf_forecast_category
+    salesforce: [ForecastCategoryName]
+    export_label: ["Forecast Category"]
+    objects: [Opportunity]
+    type: enumeration
+    confidence: exact
+    gotcha: "Values: Omitted, Pipeline, Best Case, Commit, Closed. Renameable."
+
+  - logical: sf_probability
+    salesforce: [Probability]
+    export_label: ["Probability (%)"]
+    objects: [Opportunity]
+    type: number
+    confidence: exact
+    gotcha: "0-100 in Salesforce; HubSpot's hs_deal_stage_probability is 0-1. Off by 100x if mapped naively."
+
+  - logical: sf_currency_iso_code
+    salesforce: [CurrencyIsoCode]
+    export_label: ["Currency"]
+    objects: [Opportunity, Account]
+    type: string
+    confidence: exact
+    gotcha: "Only exists in multi-currency orgs. Its ABSENCE is how you detect single-currency."
+
+  - logical: sf_parent_account_id
+    salesforce: [ParentId]
+    export_label: ["Parent Account"]
+    objects: [Account]
+    type: id
+    confidence: exact
+    gotcha: "Feeds lumi-account-hierarchy. Salesforce permits deep chains and does not validate them."
+
+  - logical: sf_record_type_id
+    salesforce: [RecordTypeId]
+    export_label: ["Record Type"]
+    objects: [Lead, Contact, Account, Opportunity, Campaign]
+    type: id
+    confidence: exact
+    gotcha: >
+      DELIBERATELY NOT mapped to Gohvio's `record_type`. See object_map.
+      Different concept, colliding name.
+
+  - logical: sf_is_deleted
+    salesforce: [IsDeleted]
+    export_label: ["Deleted"]
+    objects: [Lead, Contact, Account, Opportunity, Campaign]
+    type: bool
+    confidence: exact
+    gotcha: >
+      Only returned by queryAll / an export that opted into the recycle bin.
+      If present and true anywhere, every count in the workbook is suspect.
+      See SF-015.
+
+  - logical: sf_owner_is_active
+    salesforce: [Owner.IsActive]
+    export_label: ["Owner Active"]
+    objects: [Lead, Contact, Account, Opportunity]
+    type: bool
+    confidence: exact
+    gotcha: "Requires a relationship query. False = record owned by a departed employee."
+
+  - logical: sf_has_responded
+    salesforce: [HasResponded]
+    export_label: ["Responded"]
+    objects: [CampaignMember]
+    type: bool
+    confidence: exact
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 3. VALUE MAP
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# catalog_evaluator._norm() lowercases and strips spaces/underscores before
+# comparing, so these are listed in readable form and normalised at load time.
+#
+# EVERY picklist below is renameable by the customer's admin. These are the
+# out-of-the-box defaults plus the variants seen most often. When a value in the
+# data is not in this map, Gohvio ASKS - it does not guess and it does not
+# silently bucket it as "other". Guessing here produces a funnel report that is
+# confidently wrong, which is worse than one that is visibly incomplete.
+
+value_map:
+
+  opportunity_stage:
+    closed_won:
+      - Closed Won
+      - Closed/Won
+      - Won
+      - Closed - Won
+    closed_lost:
+      - Closed Lost
+      - Closed/Lost
+      - Lost
+      - Closed - Lost
+      - Closed - No Decision
+      - Disqualified
+    note: >
+      Prefer the IsWon / IsClosed booleans over any of this. String matching on
+      stage names is a fallback for flat exports that omitted the booleans.
+
+  lead_status:
+    open:
+      - Open - Not Contacted
+      - Open
+      - New
+      - Not Contacted
+    working:
+      - Working - Contacted
+      - Working
+      - Contacted
+      - In Progress
+      - Attempting Contact
+    marketing_qualified:
+      - MQL
+      - Marketing Qualified
+      - Marketing Qualified Lead
+      - Qualified
+    converted:
+      - Closed - Converted
+      - Converted
+    disqualified:
+      - Closed - Not Converted
+      - Unqualified
+      - Disqualified
+      - Nurture
+      - Recycled
+    note: >
+      "Qualified" is ambiguous - some orgs mean MQL, some mean SQL. Ask. Do not
+      map it silently; the whole MQL number depends on the answer.
+
+  lead_source:
+    note: >
+      Salesforce ships Web, Phone Inquiry, Partner Referral, Purchased List,
+      Other. Almost every org replaces the list entirely. No normalisation is
+      attempted - Gohvio reports the distinct values back and asks which are
+      inbound, outbound and partner. Normalising an unknown source list is how
+      you produce an attribution report the customer cannot defend.
+
+  forecast_category:
+    excluded: [Omitted]
+    open:     [Pipeline, Best Case, Commit]
+    closed:   [Closed]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 4. SALESFORCE-ONLY RULES
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# Anatomy matches catalog-v1.yaml exactly (id, name, department, severity,
+# object_type, field, rule_logic, failure_mode, business_cost, suggested_fix,
+# customer_configurable, default_state, motion_overlay) plus two additions:
+#
+#   connector_flag_id - the matching flag in salesforce-analyze/index.ts, or
+#                       `null` if this rule is upload-path only. KEEP IN SYNC.
+#   requires          - the objects/fields that must be present for the rule to
+#                       run. If they are absent the rule is NOT_APPLICABLE, never
+#                       FAIL. A customer must never be marked down for data they
+#                       did not upload.
+#
+# Only 7 of the 15 live connector flags appear below, and that is correct, not a
+# gap. The other 8 are ordinary CRM hygiene checks that already exist as GR-XXX
+# rules in catalog-v1.yaml and now resolve on Salesforce data through field_map.
+# Restating them here would create exactly the duplicate-source-of-truth problem
+# this file's header warns about. They are listed in
+# `connector_flags_covered_by_gr` below so the omission is legible.
+
+connector_flags_covered_by_gr:
+  - sf_leads_no_email          # GR-100 email present and valid
+  - sf_leads_no_source         # source/attribution coverage rules
+  - sf_opps_no_source
+  - sf_opps_no_activity_60d    # staleness rules via hs_last_sales_activity_date
+  - sf_contacts_no_title       # jobtitle coverage
+  - sf_contacts_no_phone
+  - sf_accounts_no_industry    # firmographic coverage
+  - sf_accounts_no_contacts    # company-with-no-contacts
+
+templates:
+
+  # ── BLOCKER ───────────────────────────────────────────────────────────────
+
+  - id: SF-001
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Converted lead produced no opportunity"
+    department: sales
+    severity: BLOCKER
+    object_type: Lead
+    field: [sf_is_converted, sf_converted_opportunity_id]
+    rule_logic: "IsConverted = true AND ConvertedOpportunityId = null"
+    failure_mode: >
+      A lead was qualified and handed to sales, and no pipeline was created. The
+      lead disappears from marketing's funnel (it is converted) without appearing
+      in sales' pipeline (there is no opportunity).
+    business_cost: >
+      Invisible pipeline leak. Marketing reports a conversion; the forecast never
+      sees it. The gap between "leads converted" and "opportunities created" is
+      the number most commonly used to argue that marketing leads are worthless,
+      and it is often this rule instead.
+    suggested_fix: >
+      Require an opportunity when a lead is converted, or flag conversions
+      without one for a weekly review. If reps convert leads without
+      opportunities on purpose, give them a way to disqualify leads instead, so
+      conversion stops being used as a filing cabinet.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_leads_converted_no_opp
+    requires: [Lead.IsConverted, Lead.ConvertedOpportunityId]
+
+  - id: SF-002
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Record owned by a queue, not a person"
+    department: sales
+    severity: BLOCKER
+    object_type: Lead
+    field: [hubspot_owner_id]
+    rule_logic: "LEFT(OwnerId, 3) = '00G'"
+    failure_mode: >
+      OwnerId is populated, so every "missing owner" check passes, but the owner
+      is a queue. Nobody is accountable and nothing is in anyone's list view.
+    business_cost: >
+      Leads sit in queues for months. This is the single most common cause of a
+      lead-response-time SLA that reports green while inbound leads are ignored -
+      the clock in most SLA reports starts at assignment to a user.
+    suggested_fix: >
+      Move records out of queues to a named owner within your deadline, and
+      report how long records sit in queues each week. A queue is a waiting
+      room, not an owner.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [Lead.OwnerId]
+
+  - id: SF-015
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Deleted records present in the dataset"
+    department: shared
+    severity: BLOCKER
+    object_type: All
+    field: [sf_is_deleted]
+    rule_logic: "IsDeleted = true FOR ANY row"
+    failure_mode: >
+      The export included the recycle bin. Every count, sum and rate in the
+      workbook includes records the business considers deleted.
+    business_cost: >
+      Every downstream number is wrong by an unknown amount. Worse than missing
+      data, because it looks complete.
+    suggested_fix: >
+      Export again without deleted records, or filter out deleted records before
+      you look at the data. Gohvio flags these rows but does not remove them, so
+      every other finding on this file still counts them until you export again.
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [IsDeleted]
+
+  # ── HIGH ──────────────────────────────────────────────────────────────────
+
+  - id: SF-003
+    risk:
+      business_impact: 3
+      base_confidence: 4
+      confidence_class: policy
+    name: "Same person exists as both an open Lead and a Contact"
+    department: shared
+    severity: HIGH
+    object_type: Lead
+    field: [email]
+    rule_logic: "Lead.Email IN (SELECT Email FROM Contact) AND Lead.IsConverted = false"
+    failure_mode: >
+      Two live records for one human, in two different objects, with two owners
+      and two activity histories.
+    business_cost: >
+      The person receives duplicate outreach from two reps. Attribution splits
+      across both records so neither shows the full story. On import, the
+      duplicate is created again rather than merged.
+    suggested_fix: >
+      Turn on Salesforce duplicate checking between leads and contacts. The
+      standard duplicate checks only compare leads with leads and contacts with
+      contacts, so they miss this. Review each match before merging and do not
+      merge in bulk, because someone who came back in a new role or at a new
+      company looks the same.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [Lead.Email, Contact.Email]
+
+  - id: SF-004
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Contact with no Account"
+    department: shared
+    severity: HIGH
+    object_type: Contact
+    field: [associated_company]
+    rule_logic: "Contact.AccountId = null"
+    failure_mode: >
+      A "private contact". Visible on its own record, absent from every
+      account-level report, ABM list and territory rollup.
+    business_cost: >
+      Account-based reporting silently undercounts. An ABM programme measured on
+      account engagement cannot see these people at all, so the programme looks
+      like it is underperforming when the data is simply hidden.
+    suggested_fix: >
+      Link each contact to an existing account by email domain first, then by
+      company name. Once the backlog is cleared, consider stopping contacts
+      being saved with no account.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: [ABM, Enterprise]
+    connector_flag_id: sf_contacts_no_account
+    requires: [Contact.AccountId]
+
+  - id: SF-005
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Opportunity with no Contact Roles"
+    department: sales
+    severity: HIGH
+    object_type: Opportunity
+    field: [associated_contacts]
+    rule_logic: "Opportunity has zero OpportunityContactRole rows"
+    failure_mode: >
+      The opportunity is attached to an Account but to no person. There is no
+      path from the deal back to the campaigns, emails or events that influenced
+      it.
+    business_cost: >
+      Multi-touch attribution returns nothing for this deal. Marketing's
+      influenced-pipeline number is understated by the full value of every
+      opportunity in this state - usually the large, long-cycle ones, because
+      they are the ones created manually.
+    suggested_fix: >
+      Require a primary contact at the stage where a deal starts counting in the
+      forecast, not when it is created. Fields required at creation get filled
+      with whoever is nearest.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [OpportunityContactRole]
+
+  - id: SF-006
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Open opportunity with a close date in the past"
+    department: sales
+    severity: HIGH
+    object_type: Opportunity
+    field: [closedate, sf_is_closed]
+    rule_logic: "IsClosed = false AND CloseDate < TODAY"
+    failure_mode: "The deal was due to close and did not, and nobody moved the date."
+    business_cost: >
+      The forecast is arithmetically impossible - it contains revenue dated
+      before today that has not closed. This is the fastest way for a sales
+      leader to lose confidence in the CRM, and once lost the team starts
+      forecasting in a spreadsheet instead.
+    suggested_fix: >
+      Each week, review every open opportunity whose close date has passed: push
+      it, mark it lost, or say why it stays. Blocking past close dates on save
+      only hides the problem and pushes reps to invent future dates.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_opps_past_close_open
+    requires: [Opportunity.CloseDate, Opportunity.IsClosed]
+
+  - id: SF-013
+    risk:
+      business_impact: 5
+      base_confidence: 4
+      confidence_class: policy
+      exposure_kind: bookings
+      floor_class: bookings_discrepancy
+    name: "Multi-currency amounts summed without conversion"
+    department: sales
+    severity: HIGH
+    object_type: Opportunity
+    field: [amount, sf_currency_iso_code]
+    rule_logic: "CurrencyIsoCode field present AND more than one distinct value"
+    failure_mode: >
+      Amount is stored in each record's own currency. Any sum across records in
+      different currencies is meaningless.
+    business_cost: >
+      Pipeline and bookings totals are wrong by the FX spread across the whole
+      portfolio, and the error is invisible because the number still looks like
+      a number.
+    suggested_fix: >
+      Report on the amount converted to your company currency, and say which
+      date's exchange rate was used. Never add up amounts in different
+      currencies.
+    customer_configurable: false
+    default_state: on
+    motion_overlay: [Enterprise, International]
+    connector_flag_id: null
+    requires: [Opportunity.CurrencyIsoCode]
+
+  # ── MEDIUM ────────────────────────────────────────────────────────────────
+
+  - id: SF-007
+    risk:
+      business_impact: 1
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Account with no website"
+    department: marketing
+    severity: MEDIUM
+    object_type: Account
+    field: [website]
+    rule_logic: "Account.Website IS NULL OR TRIM(Website) = ''"
+    failure_mode: >
+      Salesforce has no domain field, so Website is the only key available for
+      matching an account to anything outside the CRM.
+    business_cost: >
+      Enrichment, ad audience matching, intent data and Gohvio's own account
+      comparison all fall back to name matching, which is materially less
+      reliable - "Acme", "Acme Corp" and "ACME Corporation" are three accounts.
+    suggested_fix: >
+      Fill in the website from the primary contact's email domain, then enrich
+      it. Add Website to the form used to create accounts.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_accounts_no_website
+    requires: [Account.Website]
+
+  - id: SF-008
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "15- and 18-character record IDs mixed in one dataset"
+    department: shared
+    severity: MEDIUM
+    object_type: All
+    field: [record_id]
+    rule_logic: "DISTINCT LENGTH(Id) has more than one value across joined tabs"
+    failure_mode: >
+      Salesforce IDs exist in a 15-character case-sensitive form and an
+      18-character case-safe form for the same record. Joining across the two
+      returns no matches.
+    business_cost: >
+      A join silently returns zero rows and the result is read as "these records
+      have no related opportunities" rather than "the join failed". Wrong
+      conclusion, high confidence, no error message.
+    suggested_fix: >
+      Use the 18-character Salesforce IDs everywhere. Gohvio compares the first
+      15 characters and stores all 18.
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [Id]
+
+  - id: SF-009
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Duplicate email address on Contact"
+    department: shared
+    severity: MEDIUM
+    object_type: Contact
+    field: [email]
+    rule_logic: "COUNT(Contact) GROUP BY LOWER(Email) HAVING COUNT > 1"
+    failure_mode: >
+      Salesforce does not enforce email uniqueness on Contact. HubSpot does.
+      Customers migrating between them are routinely surprised by this.
+    business_cost: >
+      Duplicate outreach, split activity history, and double-counting in any
+      per-person metric. On a HubSpot migration the duplicates silently merge and
+      activity is lost.
+    suggested_fix: >
+      Turn on duplicate checking on contact email. Review each match before
+      merging, because a shared address like info@ or ap@ can belong to more
+      than one real person, and merging those loses real records.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_contacts_suspect_email
+    requires: [Contact.Email]
+
+  - id: SF-010
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Campaign with no members"
+    department: marketing
+    severity: MEDIUM
+    object_type: Campaign
+    field: [name]
+    rule_logic: "Campaign has zero CampaignMember rows AND Campaign.IsActive = true"
+    failure_mode: "An active campaign nobody has been added to."
+    business_cost: >
+      Cost is recorded against the campaign and no attribution is possible, so
+      the campaign shows infinite cost per lead and drags down every blended
+      efficiency metric it is included in.
+    suggested_fix: >
+      Either add members to the campaign or switch it off. If a campaign really
+      cannot be measured, record that instead of leaving it active and empty.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: null
+    requires: [Campaign, CampaignMember]
+
+  - id: SF-011
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Open opportunity with no amount"
+    department: sales
+    severity: MEDIUM
+    object_type: Opportunity
+    field: [amount, sf_is_closed]
+    rule_logic: "IsClosed = false AND (Amount IS NULL OR Amount = 0)"
+    failure_mode: "The deal is in the pipeline and carries no value."
+    business_cost: >
+      Pipeline coverage is understated. Deals with no amount are excluded from
+      most forecast views entirely, so a rep can carry real pipeline that their
+      manager cannot see.
+    suggested_fix: >
+      Require Amount at the first stage that counts in the forecast. If you use
+      Products, require a product line instead, because Amount is then
+      calculated from the products and cannot be required directly.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_opps_no_amount
+    requires: [Opportunity.Amount, Opportunity.IsClosed]
+
+  - id: SF-012
+    risk:
+      business_impact: 2
+      base_confidence: 2
+      confidence_class: heuristic
+    name: "Unconverted lead untouched for 180 days"
+    department: sales
+    severity: MEDIUM
+    object_type: Lead
+    field: [sf_is_converted, hs_last_sales_activity_date]
+    rule_logic: "IsConverted = false AND (LastActivityDate < LAST_N_DAYS:180 OR LastActivityDate = null)"
+    failure_mode: "A lead nobody has worked in six months, still counted as an open lead."
+    business_cost: >
+      Inflates the open-lead count and therefore deflates every conversion rate
+      calculated from it. Marketing is measured against a denominator full of
+      abandoned records.
+    suggested_fix: >
+      Agree what happens to old leads: nurture, disqualify or delete. Share the
+      rule so the number stops being argued about. When you report this, note
+      that last activity only counts activity someone logged.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    connector_flag_id: sf_leads_stale_180d
+    requires: [Lead.IsConverted, Lead.LastActivityDate]
+
+  - id: SF-014
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Account hierarchy is broken or circular"
+    department: shared
+    severity: MEDIUM
+    object_type: Account
+    field: [sf_parent_account_id]
+    rule_logic: "ParentId points to a missing Account, OR the parent chain revisits a node"
+    failure_mode: >
+      Salesforce permits a parent chain and does not validate it end to end. A
+      cycle, or a parent outside the export, breaks any rollup.
+    business_cost: >
+      Revenue rollups across a corporate group either loop forever or silently
+      drop a branch. Global account reporting under-reports and nobody can say
+      by how much.
+    suggested_fix: >
+      Fix the loops first, then the accounts with no parent. Lumi can help you
+      write down how your account structure should work.
+    customer_configurable: true
+    default_state: on
+    motion_overlay: [Enterprise, ABM]
+    connector_flag_id: null
+    requires: [Account.ParentId]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 5. RULES DELIBERATELY NOT PORTED FROM catalog-v1.yaml
+# ═════════════════════════════════════════════════════════════════════════════
+#
+# Each of these is a real HubSpot rule that CANNOT FAIL in Salesforce, because
+# the platform requires the field. Running them produces a permanent green tick,
+# which is worse than useless - it teaches the customer that a green Gohvio
+# result means nothing.
+
+not_applicable:
+
+  - hubspot_rule: "Owner present"
+    reason: "OwnerId is platform-required and never null. Replaced by SF-002 (queue ownership) and the Owner.IsActive check, which are the real failures."
+
+  - hubspot_rule: "Deal stage present"
+    reason: "StageName is platform-required."
+
+  - hubspot_rule: "Deal close date present"
+    reason: "CloseDate is platform-required. Replaced by SF-006 (past-dated open deals)."
+
+  - hubspot_rule: "Company name present"
+    reason: "Account.Name and Lead.Company are both platform-required. Note Lead.Company being required is why it is so often junk - see field_map."
+
+  - hubspot_rule: "Last name present"
+    reason: "LastName is platform-required on Lead and Contact."
+
+  - hubspot_rule: "Lifecycle stage required (GR-001)"
+    reason: >
+      No such field exists in Salesforce. NOT_APPLICABLE unless the customer has
+      a custom stage field - see field_map → lifecyclestage. Must never FAIL.
+
+  - hubspot_rule: "Lifecycle timestamp present when stage is set (GR-002)"
+    reason: "Depends on GR-001. Same treatment."
