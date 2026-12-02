@@ -64,7 +64,8 @@ def norm_header(h: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(h).strip().lower()).strip("_")
 
 
-def canonicalise(df: pd.DataFrame, system: str, obj: str, name: str, notes: List[str]) -> Table:
+def canonicalise(df: pd.DataFrame, system: str, obj: str, name: str, notes: List[str],
+                 system_is_file: bool = False) -> Table:
     if len(df) > MAX_RECORDS:
         raise ConnectorError("TOO_MANY_ROWS", f"{name} has more than {MAX_RECORDS:,} rows.",
                              "Split the file (for example by quarter).")
@@ -72,10 +73,19 @@ def canonicalise(df: pd.DataFrame, system: str, obj: str, name: str, notes: List
         raise ConnectorError("NO_DATA", f"{name} has 0 records.", "Check the export or filter, then try again.")
     heads = {norm_header(c): c for c in df.columns}
     id_col = next((heads[h] for h in ID_COLUMNS.get(obj, []) if h in heads), None)
-    renamed: Dict[str, str] = {}
+    other_ids = {h for o, hs in ID_COLUMNS.items() if o != obj for h in hs[:2]}
+    if id_col is not None:
+        # The record's own ID is lineage AND a match key: two exports from the same
+        # system match on it; IDs from different systems never overlap, so the
+        # matcher's overlap rule passes over it (discrepancies._comparable).
+        df = df.assign(_own_id=df[id_col])
+    renamed: Dict[str, str] = {"_own_id": "record_id"} if id_col is not None else {}
     for col in df.columns:
+        if col == "_own_id":
+            continue
         n = norm_header(col)
-        canon = "source_id" if col == id_col else ALIASES.get(n, n)
+        # Another object's ID (an opportunity's Account ID) is context, never this record's key.
+        canon = "source_id" if col == id_col else f"related_{n}" if n in other_ids else ALIASES.get(n, n)
         if not canon:
             continue
         if canon in renamed.values():
@@ -95,6 +105,8 @@ def canonicalise(df: pd.DataFrame, system: str, obj: str, name: str, notes: List
     df = df.reset_index(drop=True)
     meta = pd.DataFrame({c: (df[c] if c in df.columns else None) for c in META_COLUMNS}, index=df.index)
     frame = df.drop(columns=[c for c in META_COLUMNS if c in df.columns])
+    if system_is_file:
+        frame.attrs["sheet_row_offset"] = 2  # header on row 1, so index 0 is spreadsheet row 2
     return Table(system=system, object=obj, name=name, frame=frame, meta=meta,
                  pulled_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), notes=notes)
 
@@ -134,7 +146,8 @@ def read_file(path_str: str, obj: str, allowed_roots: Sequence[Path], label: str
         p = raw.resolve()
     else:
         # A relative path means "inside an allowed folder", never the server's working folder.
-        cands = [(r / raw).resolve() for r in roots] + [(r.parent / raw).resolve() for r in roots]
+        tails = [Path(*raw.parts[i:]) for i in range(len(raw.parts))]
+        cands = [(r / t).resolve() for t in tails for r in roots] + [(r.parent / raw).resolve() for r in roots]
         p = next((c for c in cands if c.is_file() and _inside(c, roots)), cands[0] if cands else raw.resolve())
     if not _inside(p, roots):
         raise ConnectorError("PATH_NOT_ALLOWED", "That file is outside the folders this installation may read.",
@@ -143,14 +156,15 @@ def read_file(path_str: str, obj: str, allowed_roots: Sequence[Path], label: str
     if p.suffix.lower() not in (".csv", ".xlsx"):
         raise ConnectorError("INVALID_INPUT", "Only .csv and .xlsx files are supported.", "Export as CSV or XLSX.")
     if not p.is_file():
-        raise ConnectorError("NOT_FOUND", f"No file named {p.name} in that folder.", "Check the path.")
+        raise ConnectorError("NOT_FOUND", f"No file named {raw.name} in the allowed folders.",
+                             "Allowed folders: " + "; ".join(str(r) for r in roots) + ". Check the file name.")
     if p.stat().st_size > MAX_FILE_BYTES:
         raise ConnectorError("TOO_MANY_ROWS", "File is larger than 50 MB.", "Split the file.")
     df = pd.read_csv(p, dtype=str, keep_default_na=False) if p.suffix.lower() == ".csv" \
         else pd.read_excel(p, dtype=str).fillna("")
     df = df.replace({"": None})
     system = detect_system(df, label)
-    return canonicalise(df, system, obj, f"{system} ({p.name})", [])
+    return canonicalise(df, system, obj, f"{system} ({p.name})", [], system_is_file=True)
 
 
 def from_records(records: List[Dict[str, Any]], obj: str, label: str) -> Table:

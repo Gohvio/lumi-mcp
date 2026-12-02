@@ -119,7 +119,8 @@ def _load_yaml(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.MarkedYAMLError as e:
-        line = e.problem_mark.line + 1 if e.problem_mark else "?"
+        mark = e.context_mark or e.problem_mark
+        line = mark.line + 1 if mark else "?"
         raise KnowledgeError(f"{path.name} line {line} is not valid YAML ({e.problem or 'syntax error'}).",
                              f"Fix line {line} of {path}. Check indentation and colons.") from None
     except (OSError, yaml.YAMLError) as e:

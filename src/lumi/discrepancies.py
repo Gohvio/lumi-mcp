@@ -114,13 +114,30 @@ def _ref(t: Table, idx: Any, key: str, name: str) -> RecordRef:
     return RecordRef(source=name, key=key, source_id=_meta(t, idx, "source_id"), row=row, url=url)
 
 
+def _comparable(a: pd.DataFrame, b: pd.DataFrame):
+    """ID columns (the record's own `record_id`, other objects' `related_*`) take part
+    only when the two sources share ID values (two exports of one system). Across
+    systems IDs never match, and comparing them would flag every record."""
+    drop = []
+    for col in set(a.columns) & set(b.columns):
+        if col == "record_id" or col.startswith("related_"):
+            va, vb = set(xf._keys(a[col])), set(xf._keys(b[col]))
+            if not va or not vb or len(va & vb) < xf.KEY_MIN_OVERLAP * min(len(va), len(vb)):
+                drop.append(col)
+    keep = lambda f: f.drop(columns=[c for c in drop if c in f.columns]) if drop else f
+    fa, fb = keep(a), keep(b)
+    fa.attrs, fb.attrs = dict(a.attrs), dict(b.attrs)
+    return fa, fb
+
+
 def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> Comparison:
     if a.object != b.object:
         raise ConnectorError("INVALID_INPUT", "Both sources must be the same object (account, contact or deal).",
                              "Pass two sources of the same object.")
     name_a, name_b = ta.name, tb.name if tb.name != ta.name else tb.name + " (B)"
+    fa, fb = _comparable(ta.frame, tb.frame)
     with _every_row():
-        pair = xf.compare_pair(name_a, ta.frame, name_b, tb.frame)
+        pair = xf.compare_pair(name_a, fa, name_b, fb)
     items: List[Dict[str, Any]] = []
     key = pair.get("key")
     if not key:
@@ -204,10 +221,11 @@ def root_causes(items: List[Dict[str, Any]]) -> List[RootCause]:
 def summary(c: Comparison) -> str:
     p = c.pair
     if not p.get("key"):
-        return f"{c.name_a} and {c.name_b} could not be matched: {p.get('no_key_reason', 'no shared key')}"
+        reason = p.get("no_key_reason", "no shared key").replace("upload again", "try again")
+        return f"{c.name_a} and {c.name_b} could not be matched: {reason}"
     conflicts = sum(1 for d in c.items if d["kind"] == "field_conflict")
     fields = len({d["field"] for d in c.items if d["kind"] == "field_conflict"})
     return (f"Compared {c.name_a} ({p['rows_a']} records) with {c.name_b} ({p['rows_b']}) on "
             f"{p['key']['label']}: {p['matched']} matched, {(p['only_in_a'] or {}).get('records', 0)} only in "
             f"{c.name_a}, {(p['only_in_b'] or {}).get('records', 0)} only in {c.name_b}, "
-            f"{conflicts} field conflicts across {fields} fields.")
+            f"{conflicts} field conflict{'' if conflicts == 1 else 's'} across {fields} field{'' if fields == 1 else 's'}.")

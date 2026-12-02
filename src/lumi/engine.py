@@ -267,7 +267,7 @@ class LumiEngine:
             gap = None
             if len(calcs) == 2 and None not in (calcs[0].value, calcs[1].value):
                 gap = round(calcs[1].value - calcs[0].value, 2)
-                findings, causes, extra = self._explain_gap(t, sources, tables, subs)
+                findings, causes, extra = self._explain_gap(t, sources, tables, subs, period)
                 notes += extra
             summary = "; ".join(f"{c.source}: " + (f"{c.value:,.2f}" if c.value is not None else "no total")
                                 + f" from {c.records} records" for c in calcs)
@@ -284,7 +284,8 @@ class LumiEngine:
         return self._run("reconcile_metrics", {"term": term, "sources": [s.model_dump() for s in sources],
                                                "period": period.model_dump() if period else None}, go)
 
-    def _explain_gap(self, t: Any, sources: List[SourceRef], tables: List[Any], subs: List[Any]):
+    def _explain_gap(self, t: Any, sources: List[SourceRef], tables: List[Any], subs: List[Any],
+                     period: Optional[Period] = None):
         """Explain a metric gap with discrepancies from the FULL comparison, so every
         finding's ID can be investigated, and a record the definition counts on one
         side only is explained by the field that excluded it (never called missing)."""
@@ -295,16 +296,22 @@ class LumiEngine:
         norm = disc.xf._norm_value
         inc_a = {norm(v) for v in subs[0].frame[key["column_a"]]} - {None}
         inc_b = {norm(v) for v in subs[1].frame[key["column_b"]]} - {None}
-        measure, rule_fields = t.compute.measure, {f.field for f in t.compute.filters} | {t.compute.date_field}
+        measure = t.compute.measure
         picked: List[Dict[str, Any]] = []
         excluded: set = set()
+        failing: Dict[str, List[str]] = {}
         for d in c.items:
             k = norm(d["key"])
             if d["kind"] == "missing_in_b" and k in inc_a or d["kind"] == "missing_in_a" and k in inc_b:
                 picked.append(d)
             elif d["kind"] == "field_conflict" and k in inc_a and k in inc_b and d["field"] == measure:
                 picked.append(d)
-            elif d["kind"] == "field_conflict" and (k in inc_a) != (k in inc_b) and d["field"] in rule_fields:
+            elif d["kind"] == "field_conflict" and (k in inc_a) != (k in inc_b):
+                if k not in failing:  # which of the definition's filters exclude the other side's record
+                    tbl, idx = (tables[1], d["idx_b"]) if k in inc_a else (tables[0], d["idx_a"])
+                    failing[k] = metrics.failing_fields(tbl, idx, t.compute, period)
+                if d["field"] not in failing[k]:
+                    continue
                 counted, left = (c.name_a, c.name_b) if k in inc_a else (c.name_b, c.name_a)
                 picked.append({**d, "cause_evidence": f"Counted in {counted}'s {t.term} but not in {left}'s, because "
                                                       f"{d['field']} differs. " + d["cause_evidence"]})

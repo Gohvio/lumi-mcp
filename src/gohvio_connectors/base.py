@@ -89,7 +89,8 @@ class ReadOnlyHttp:
         # A paging URL returned by the API must stay on the configured host, or the
         # token in the Authorization header would be sent somewhere else.
         target = httpx.URL(path)
-        if target.is_absolute_url and target.host != self._client.base_url.host:
+        base = self._client.base_url
+        if target.is_absolute_url and (target.host != base.host or target.scheme != base.scheme):
             raise ConnectorError("SOURCE_ERROR", "The source returned a link to a different host; it was not followed.",
                                  "Report this: a paging link should never leave the source's own domain.")
         try:

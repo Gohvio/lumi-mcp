@@ -120,3 +120,57 @@ def test_unexpected_errors_are_audited_not_crashed(home, tmp_path):
                                                 SourceRef(system="file", object="account",
                                                           path=str(DATA / "hubspot_companies.csv")))
     assert r.status == "error" and r.audit_id
+
+
+# ---- round 2 (Prof X R1-R3, Hulk scheme, Dr Strange paths) ----
+
+def test_deals_never_pair_on_another_objects_id(home, tmp_path):
+    _home_reading(home, tmp_path)
+    one = _write(tmp_path / "opps_1.csv", [
+        {"Opportunity ID": "O1", "Account ID": "A1", "Opportunity Name": "Deal x", "Amount": "100"},
+        {"Opportunity ID": "O2", "Account ID": "A2", "Opportunity Name": "Deal y", "Amount": "200"}])
+    two = _write(tmp_path / "opps_2.csv", [
+        {"Opportunity ID": "O1", "Account ID": "A1", "Opportunity Name": "Deal x", "Amount": "100"},
+        {"Opportunity ID": "O9", "Account ID": "A2", "Opportunity Name": "Deal q", "Amount": "999"}])
+    from lumi.engine import LumiEngine
+    r = LumiEngine(home).identify_discrepancies(SourceRef(system="file", object="deal", path=str(one)),
+                                                SourceRef(system="file", object="deal", path=str(two)))
+    assert r.certainty.key["column_a"] == "record_id"
+    assert sorted((f.kind, f.key) for f in r.findings) == [("missing_in_a", "O9"), ("missing_in_b", "O2")]
+
+
+def test_cross_system_ids_are_not_compared_as_fields(engine, accounts):
+    r = engine.identify_discrepancies(*accounts)
+    assert not [f for f in r.findings if f.field in ("record_id",) or (f.field or "").startswith("related_")]
+
+
+def test_gap_explanation_names_only_the_filter_that_excluded(home, tmp_path):
+    _home_reading(home, tmp_path)
+    a = _write(tmp_path / "a.csv", [{"Deal Name": "D3", "Amount": "10", "Deal Stage": "Closed Won",
+                                      "Close Date": "2026-03-02"}])
+    b = _write(tmp_path / "b.csv", [{"Deal Name": "D3", "Amount": "10", "Deal Stage": "Closed Lost",
+                                      "Close Date": "2026-04-09"}])
+    from lumi.engine import LumiEngine
+    r = LumiEngine(home).reconcile_metrics("ARR", [SourceRef(system="file", object="deal", path=str(a), label="hubspot"),
+                                                   SourceRef(system="file", object="deal", path=str(b), label="salesforce")])
+    assert [f.field for f in r.findings] == ["stage"]  # no period: the close date excluded nothing
+
+
+def test_file_findings_carry_the_spreadsheet_row(engine, accounts):
+    r = engine.identify_discrepancies(*accounts)
+    f = next(x for x in r.findings if x.key == "company12.example")
+    assert [rec.row for rec in f.records] == [13, 13]  # company 12 is on row 13 of both exports
+
+
+def test_paging_link_on_the_same_host_over_http_is_refused():
+    import httpx, pytest
+    from gohvio_connectors.base import ConnectorError, ReadOnlyHttp
+    http = ReadOnlyHttp("https://demo.my.salesforce.com", "T", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    with pytest.raises(ConnectorError):
+        http.get("http://demo.my.salesforce.com/services/data/v62.0/query/next")
+
+
+def test_repo_relative_paths_find_the_file_in_allowed_folders(engine):
+    r = engine.identify_discrepancies(SourceRef(system="file", object="account", path="demo/data/hubspot_companies.csv"),
+                                      SourceRef(system="file", object="account", path="salesforce_accounts.csv"))
+    assert r.status == "ok", r.error

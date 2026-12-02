@@ -42,10 +42,10 @@ There are also resources (your definitions, guardrails and playbooks, plus Gohvi
 
 ## Try it in two minutes (demo data, no credentials)
 
-Needs Python 3.10 or newer (macOS's built-in `python3` is 3.9: install a newer one, e.g. `brew install python`).
+Needs Python 3.10 or newer (macOS's built-in `python3` is 3.9: install a newer one, e.g. `brew install python`). Use that version's command below, e.g. `python3.11` or `python3.13`.
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -e .
+python3.11 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/python scripts/make_demo.py
 ```
 

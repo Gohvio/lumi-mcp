@@ -73,6 +73,31 @@ def included(t: Table, c: Compute, period: Optional[Period]) -> Tuple[pd.Series,
     return mask, notes
 
 
+def failing_fields(t: Table, idx: Any, c: Compute, period: Optional[Period]) -> List[str]:
+    """The definition's fields that actually exclude this one record, checked one
+    filter at a time, so an explanation never blames a field that did not matter."""
+    if idx is None:
+        return []
+    row = t.frame.loc[[idx]]
+    out = []
+    for f in c.filters:
+        if f.field not in row.columns:
+            out.append(f.field)
+            continue
+        eng = RulesEngine()
+        rule = eng.add_rule_from_dict({"rule_id": "f", "name": "f", "rule_type": "definition", "match": "all",
+                                       "conditions": [{"column": f.field, "operator": f.operator, "value": f.value}]})
+        m = eng.satisfied_mask(row, rule)
+        if m is None or not bool(m.fillna(False).iloc[0]):
+            out.append(f.field)
+    if c.date_field and period and (period.start or period.end) and c.date_field in t.frame.columns:
+        fmt = xf._date_format(t.frame[c.date_field])
+        day = xf._to_date(row[c.date_field].iloc[0], fmt)
+        if day is None or (period.start and day < period.start) or (period.end and day > period.end):
+            out.append(c.date_field)
+    return out
+
+
 def compute(t: Table, c: Compute, period: Optional[Period], term: str) -> Tuple[Calculation, List[str], Table]:
     mask, notes = included(t, c, period)
     rows = t.frame[mask]
