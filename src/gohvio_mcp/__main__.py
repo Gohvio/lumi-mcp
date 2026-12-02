@@ -36,14 +36,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"Created installation at {path}. Edit business/definitions.yaml and sources.yaml.", file=sys.stderr)
         return 0
-    from lumi.instance import InstanceError
-    from lumi.knowledge import KnowledgeError
+    from lumi.instance import InstanceError, loose_permissions
     from gohvio_mcp.server import build
     try:
         server = build(home)
-    except (InstanceError, KnowledgeError) as e:
+    except InstanceError as e:
         print(f"{e.message} {e.next_step}", file=sys.stderr)
         return 1
+    loose = loose_permissions(home.expanduser().resolve())
+    if loose:
+        print("Warning: other users on this machine can read parts of this installation, e.g. "
+              f"{loose[0]}. Run: chmod -R go-rwx '{home}'", file=sys.stderr)
     server.run("stdio")
     return 0
 

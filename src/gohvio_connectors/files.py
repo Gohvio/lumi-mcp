@@ -23,10 +23,22 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_CELL_CHARS = 2000
 
 # normalised header -> canonical column
+# The record's own ID column, by object, best first. An export often carries
+# other objects' IDs too (an opportunity export has Account ID): those stay as
+# ordinary fields, never as this record's lineage.
+ID_COLUMNS: Dict[str, List[str]] = {
+    "deal": ["opportunity_id", "deal_id", "record_id", "hs_object_id", "id"],
+    "account": ["account_id", "company_id", "record_id", "hs_object_id", "id"],
+    "contact": ["contact_id", "lead_id", "record_id", "hs_object_id", "id"],
+}
+# Signals that a file holds the object it was given as (at least one header).
+OBJECT_SIGNALS: Dict[str, set] = {
+    "account": {"company_name", "domain", "industry"},
+    "deal": {"deal_name", "amount", "stage", "close_date"},
+    "contact": {"email", "first_name", "last_name"},
+}
 ALIASES: Dict[str, str] = {
-    # lineage
-    "record_id": "source_id", "hs_object_id": "source_id", "id": "source_id",
-    "account_id": "source_id", "opportunity_id": "source_id", "contact_id": "source_id",
+    # lineage (the record's own ID is chosen per object in canonicalise)
     "last_modified_date": "last_modified", "last_modified": "last_modified",
     "hs_lastmodifieddate": "last_modified", "lastmodifieddate": "last_modified",
     # accounts
@@ -56,12 +68,25 @@ def canonicalise(df: pd.DataFrame, system: str, obj: str, name: str, notes: List
     if len(df) > MAX_RECORDS:
         raise ConnectorError("TOO_MANY_ROWS", f"{name} has more than {MAX_RECORDS:,} rows.",
                              "Split the file (for example by quarter).")
+    if len(df) == 0:
+        raise ConnectorError("NO_DATA", f"{name} has 0 records.", "Check the export or filter, then try again.")
+    heads = {norm_header(c): c for c in df.columns}
+    id_col = next((heads[h] for h in ID_COLUMNS.get(obj, []) if h in heads), None)
     renamed: Dict[str, str] = {}
     for col in df.columns:
-        canon = ALIASES.get(norm_header(col), norm_header(col))
-        if canon and canon not in renamed.values():
-            renamed[col] = canon
+        n = norm_header(col)
+        canon = "source_id" if col == id_col else ALIASES.get(n, n)
+        if not canon:
+            continue
+        if canon in renamed.values():
+            kept = next(k for k, v in renamed.items() if v == canon)
+            notes.append(f"Column '{col}' was not used: '{kept}' already provides {canon}.")
+            continue
+        renamed[col] = canon
     df = df[list(renamed)].rename(columns=renamed)
+    if not (set(df.columns) & OBJECT_SIGNALS.get(obj, set())):
+        notes.append(f"This file has none of the usual {obj} fields ({', '.join(sorted(OBJECT_SIGNALS[obj]))}). "
+                     f"Check it really holds {obj} records.")
     df = df.apply(lambda s: s.map(lambda v: v[:MAX_CELL_CHARS] if isinstance(v, str) else v))
     if "domain" in df.columns:
         df["domain"] = df["domain"].map(lambda v: domain_from_website(v) or None if isinstance(v, str) else None)
@@ -103,11 +128,18 @@ def _inside(path: Path, roots: Sequence[Path]) -> bool:
 
 
 def read_file(path_str: str, obj: str, allowed_roots: Sequence[Path], label: str = "") -> Table:
-    p = Path(path_str).expanduser().resolve()
     roots = [Path(r).expanduser().resolve() for r in allowed_roots]
+    raw = Path(path_str).expanduser()
+    if raw.is_absolute():
+        p = raw.resolve()
+    else:
+        # A relative path means "inside an allowed folder", never the server's working folder.
+        cands = [(r / raw).resolve() for r in roots] + [(r.parent / raw).resolve() for r in roots]
+        p = next((c for c in cands if c.is_file() and _inside(c, roots)), cands[0] if cands else raw.resolve())
     if not _inside(p, roots):
         raise ConnectorError("PATH_NOT_ALLOWED", "That file is outside the folders this installation may read.",
-                             "Move it into an allowed folder, or add the folder to files.allowed_paths in sources.yaml.")
+                             "Allowed folders: " + "; ".join(str(r) for r in roots)
+                             + ". Move the file there, or add its folder to files.allowed_paths in sources.yaml.")
     if p.suffix.lower() not in (".csv", ".xlsx"):
         raise ConnectorError("INVALID_INPUT", "Only .csv and .xlsx files are supported.", "Export as CSV or XLSX.")
     if not p.is_file():
@@ -118,7 +150,7 @@ def read_file(path_str: str, obj: str, allowed_roots: Sequence[Path], label: str
         else pd.read_excel(p, dtype=str).fillna("")
     df = df.replace({"": None})
     system = detect_system(df, label)
-    return canonicalise(df, system, obj, f"{system}:{obj} ({p.name})", [])
+    return canonicalise(df, system, obj, f"{system} ({p.name})", [])
 
 
 def from_records(records: List[Dict[str, Any]], obj: str, label: str) -> Table:
@@ -127,9 +159,10 @@ def from_records(records: List[Dict[str, Any]], obj: str, label: str) -> Table:
     clean = []
     for r in records:
         if not isinstance(r, dict):
-            raise ConnectorError("INVALID_INPUT", "Each record must be an object of field: value.", "")
+            raise ConnectorError("INVALID_INPUT", "Each record must be an object of field: value.",
+                                     "Pass records as a list of objects, e.g. [{\"Domain\": \"acme.example\"}].")
         clean.append({str(k)[:120]: (v if v is None or isinstance(v, (str, int, float, bool)) else str(v))
                       for k, v in r.items()})
     df = pd.DataFrame(clean)
     system = detect_system(df, label)
-    return canonicalise(df, system, obj, f"{system}:{obj} (records)", [])
+    return canonicalise(df, system, obj, f"{system} (records)", [])

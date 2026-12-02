@@ -3,6 +3,7 @@ the Lumi engine. No business logic lives here, and nothing here is specific to
 one AI client."""
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Any, Callable, List, Optional
@@ -15,6 +16,7 @@ from gohvio_core import knowledge as ops_knowledge
 from gohvio_connectors import files as file_conn, hubspot as hs_conn, salesforce as sf_conn
 from lumi.contracts import Period, Result, SourceRef, WorkflowInput
 from lumi.engine import VERSION, LumiEngine
+from lumi.knowledge import KnowledgeError
 from lumi.safety import SAFETY_RULES
 
 TOOL_TIMEOUT_S = 120
@@ -95,6 +97,16 @@ def build(home: Path, connector_factory: Optional[Callable[[str], Any]] = None) 
     def js(obj: Any) -> str:
         return json.dumps(obj, indent=2, default=str)
 
+    def readable(fn: Callable[..., str]) -> Callable[..., str]:
+        """A resource that needs the business rules says what to fix if they are invalid."""
+        @functools.wraps(fn)
+        def wrapper(*a: Any, **kw: Any) -> str:
+            try:
+                return fn(*a, **kw)
+            except KnowledgeError as e:
+                return f"The business rules could not be loaded: {e.message} {e.next_step}"
+        return wrapper
+
     @mcp.resource("gohvio://safety", mime_type="text/plain", title="Core safety rules")
     def safety() -> str:
         return "\n".join(f"- {r}" for r in SAFETY_RULES)
@@ -109,24 +121,29 @@ def build(home: Path, connector_factory: Optional[Callable[[str], Any]] = None) 
         return js(r.data or {"status": r.status, "summary": r.summary})
 
     @mcp.resource("gohvio://guardrails", mime_type="application/json", title="Business guardrails")
+    @readable
     def guardrails() -> str:
         return js([r.model_dump(exclude_none=True) for r in engine.kn.guardrails.rules])
 
     @mcp.resource("gohvio://playbooks/business/{name}", mime_type="text/markdown", title="Business playbook")
+    @readable
     def business_playbook(name: str) -> str:
         return engine.kn.playbooks.get(name, f"No business playbook named {name}.")
 
     @mcp.resource("gohvio://playbooks/starter/{department}", mime_type="application/json",
                   title="Gohvio starter playbook (community)")
+    @readable
     def starter_playbook(department: str) -> str:
         return js(engine.kn.community["playbooks"].get(department.lower(), []))
 
     @mcp.resource("gohvio://methods/{method_id}", mime_type="application/json", title="Gohvio method (community)")
+    @readable
     def method(method_id: str) -> str:
         return js(engine.kn.community["methods"].get(method_id, {"error": f"No method {method_id}."}))
 
     @mcp.resource("gohvio://methodology/reconciliation", mime_type="application/json",
                   title="Reconciliation methodology")
+    @readable
     def reconciliation_method() -> str:
         return js(engine.kn.community["methods"]["reconciliation"])
 

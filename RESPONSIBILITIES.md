@@ -12,4 +12,5 @@ Each business runs its own installation, on its own machine or in an environment
 | Updates | Publishes versioned releases and security fixes | Chooses when to update, after reading release notes |
 | Backups | Documents what to back up: `instance.yaml`, `sources.yaml`, `business/`, `audit/` | Backs up the home folder (it contains no credentials) |
 | Audit | Writes an append-only log of every tool call, without values or secrets | Retains, reviews and protects the log |
+| Personal data | Sends results only to the AI client the business connects; never to Gohvio | Decides which client and model provider receive contact names and emails, and covers it in its privacy notices |
 | Use of results | Returns evidence and proposals; never executes them | Decides and acts, with the approvals its own policies require |

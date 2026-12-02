@@ -100,7 +100,7 @@ class HubSpot:
             meta.append({"source_id": rid, "last_modified": r.get("updatedAt"),
                          "url": (f"https://app.hubspot.com/contacts/{portal}/record/{OBJECT_TYPE_IDS[hs_obj]}/{rid}"
                                  if portal else None)})
-        t = build_table("hubspot", obj, f"hubspot:{obj}", rows, meta,
+        t = build_table("hubspot", obj, "hubspot", rows, meta,
                         datetime.now(timezone.utc).isoformat(timespec="seconds"))
         if not owners:
             t.notes.append("Owner names unavailable (owners scope not granted); owners shown as HubSpot IDs.")

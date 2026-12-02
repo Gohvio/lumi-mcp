@@ -42,8 +42,10 @@ There are also resources (your definitions, guardrails and playbooks, plus Gohvi
 
 ## Try it in two minutes (demo data, no credentials)
 
+Needs Python 3.10 or newer (macOS's built-in `python3` is 3.9: install a newer one, e.g. `brew install python`).
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e .
+python3.12 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/python scripts/make_demo.py
 ```
 
@@ -55,7 +57,7 @@ Then point your MCP client at the demo installation. For example, in a client's 
     "args": ["--home", "/absolute/path/to/demo/home"] } } }
 ```
 
-Ask: *"Compare demo/data/hubspot_companies.csv with demo/data/salesforce_accounts.csv and explain what disagrees."*
+Ask: *"Compare hubspot_companies.csv with salesforce_accounts.csv and explain what disagrees."* File names are looked up inside the installation's allowed folders (`files.allowed_paths`).
 
 The demo plants:
 - 10 missing records;
@@ -76,7 +78,12 @@ gohvio-lumi-mcp init --home ~/gohvio-acme --id acme --name "Acme Inc"
 3. **Connect read-only.** In `sources.yaml`, name where each credential lives: an environment variable or the OS keychain. Never put the credential itself there.
    - **HubSpot:** a private app with only `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.objects.deals.read`, `crm.objects.owners.read`.
    - **Salesforce:** an integration user whose permission set grants **Read** only on Account, Contact and Opportunity. Salesforce OAuth has no read-only scope, so this must be set in Salesforce.
+   - **Agencies running several businesses on one machine:** give each installation its own environment variable names (or use the keychain, which is scoped per installation), and ideally its own OS user.
 4. **Any other CRM or ERP:** export a CSV/XLSX into an allowed folder, or let your AI client read the system through its own MCP server and pass the records in (`{"system": "records", "label": "netsuite", ...}`).
+
+## Where your data goes
+
+Results, including contact names, emails and your staff's owner emails, go to the AI client you connect, and to that client's model provider under its terms and retention. Gohvio never receives them. Cover this in your own privacy notices.
 
 ## Three layers, one precedence
 

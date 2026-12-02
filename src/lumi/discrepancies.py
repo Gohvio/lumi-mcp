@@ -13,7 +13,7 @@ import threading
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional
 
 import pandas as pd
@@ -64,12 +64,11 @@ def _loose(v: Any) -> Optional[str]:
 
 
 def _ts(v: Any) -> Optional[datetime]:
+    """A last-modified time as naive UTC, so date-only and zoned values compare."""
     if not isinstance(v, str) or not v:
         return None
-    try:
-        return datetime.fromisoformat(v.replace("Z", "+00:00").replace("+0000", "+00:00"))
-    except ValueError:
-        return None
+    ts = pd.to_datetime(v, errors="coerce", utc=True)
+    return None if ts is None or pd.isna(ts) else ts.tz_convert(None).to_pydatetime()
 
 
 def _mapped_on_one_side(terms: List[Any], sys_a: str, sys_b: str) -> bool:
@@ -94,6 +93,12 @@ class Comparison:
     tb: Table
     pair: Dict[str, Any]
     items: List[Dict[str, Any]]
+    name_a: str = ""
+    name_b: str = ""
+
+    def name(self, t: Table) -> str:
+        """The display name used for this side in values and titles (unique per side)."""
+        return self.name_a if t is self.ta else self.name_b
 
 
 def _meta(t: Table, idx: Any, col: str) -> Optional[str]:
@@ -103,22 +108,23 @@ def _meta(t: Table, idx: Any, col: str) -> Optional[str]:
     return None if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
 
 
-def _ref(t: Table, idx: Any, key: str) -> RecordRef:
-    return RecordRef(source=t.name, key=key, source_id=_meta(t, idx, "source_id"),
-                     row=None if idx is None else int(idx) + 2 if t.system == "file" else None,
-                     url=_meta(t, idx, "url"))
+def _ref(t: Table, idx: Any, key: str, name: str) -> RecordRef:
+    url = _meta(t, idx, "url")
+    row = None if idx is None or url else xf._sheet_row(t.frame, idx)  # spreadsheet row, files only
+    return RecordRef(source=name, key=key, source_id=_meta(t, idx, "source_id"), row=row, url=url)
 
 
 def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> Comparison:
     if a.object != b.object:
-        raise ConnectorError("INVALID_INPUT", "Both sources must be the same object (account, contact or deal).", "")
+        raise ConnectorError("INVALID_INPUT", "Both sources must be the same object (account, contact or deal).",
+                             "Pass two sources of the same object.")
     name_a, name_b = ta.name, tb.name if tb.name != ta.name else tb.name + " (B)"
     with _every_row():
         pair = xf.compare_pair(name_a, ta.frame, name_b, tb.frame)
     items: List[Dict[str, Any]] = []
     key = pair.get("key")
     if not key:
-        return Comparison(a, b, ta, tb, pair, items)
+        return Comparison(a, b, ta, tb, pair, items, name_a, name_b)
     ka, kb = key["column_a"], key["column_b"]
     ia, _ = xf._index_by_key(ta.frame, ka)
     ib, _ = xf._index_by_key(tb.frame, kb)
@@ -156,12 +162,13 @@ def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> 
             elif _loose(va) is not None and _loose(va) == _loose(vb):
                 cause, ev = "format_mismatch", f"'{va}' and '{vb}' differ only in punctuation, spacing or case."
             elif terms and _mapped_on_one_side(terms, sys_a, sys_b):
-                mapped = sorted({mp.system for t in terms for mp in t.mappings} & {sys_a, sys_b})
-                cause, ev = "definition_mismatch", (f"Business definition '{terms[0].term}' maps this field in "
-                                                    f"{', '.join(mapped)} only.")
+                mapped_all = sorted({mp.system for t in terms for mp in t.mappings})
+                unmapped = sorted({sys_a, sys_b} - set(mapped_all))
+                cause, ev = "definition_mismatch", (f"Business definition '{terms[0].term}' maps this field for "
+                                                    f"{', '.join(mapped_all)}, but not for {', '.join(unmapped)}.")
             else:
                 ta_m, tb_m = _ts(_meta(ta, xa, "last_modified")), _ts(_meta(tb, xb, "last_modified"))
-                if ta_m and tb_m and abs((ta_m - tb_m).days) >= STALE_DAYS:
+                if ta_m and tb_m and abs(ta_m - tb_m) >= timedelta(days=STALE_DAYS):
                     newer = name_a if ta_m > tb_m else name_b
                     cause, ev = "stale_value", (f"{newer} was updated more recently "
                                                 f"({max(ta_m, tb_m).date()} vs {min(ta_m, tb_m).date()}).")
@@ -169,18 +176,18 @@ def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> 
                           "key": s["key"], "idx_a": xa, "idx_b": xb, "values": {name_a: va, name_b: vb},
                           "cause": cause, "cause_evidence": ev, "money": m.get("is_money")})
     items.sort(key=lambda d: (d["kind"], d["field"] or "", str(d["key"])))
-    return Comparison(a, b, ta, tb, pair, items)
+    return Comparison(a, b, ta, tb, pair, items, name_a, name_b)
 
 
 def to_finding(c: Comparison, d: Dict[str, Any]) -> Finding:
-    title = {"missing_in_b": f"In {c.ta.name}, missing from {c.tb.name}",
-             "missing_in_a": f"In {c.tb.name}, missing from {c.ta.name}",
-             "field_conflict": f"{d['field']} differs between {c.ta.name} and {c.tb.name}"}[d["kind"]]
+    title = {"missing_in_b": f"In {c.name_a}, missing from {c.name_b}",
+             "missing_in_a": f"In {c.name_b}, missing from {c.name_a}",
+             "field_conflict": f"{d['field']} differs between {c.name_a} and {c.name_b}"}[d["kind"]]
     recs = []
     if d["idx_a"] is not None:
-        recs.append(_ref(c.ta, d["idx_a"], str(d["key"])))
+        recs.append(_ref(c.ta, d["idx_a"], str(d["key"]), c.name_a))
     if d["idx_b"] is not None:
-        recs.append(_ref(c.tb, d["idx_b"], str(d["key"])))
+        recs.append(_ref(c.tb, d["idx_b"], str(d["key"]), c.name_b))
     money = None
     if d.get("money"):
         na, nb = (xf._to_number(v) for v in d["values"].values())
@@ -197,10 +204,10 @@ def root_causes(items: List[Dict[str, Any]]) -> List[RootCause]:
 def summary(c: Comparison) -> str:
     p = c.pair
     if not p.get("key"):
-        return f"{c.ta.name} and {c.tb.name} could not be matched: {p.get('no_key_reason', 'no shared key')}"
+        return f"{c.name_a} and {c.name_b} could not be matched: {p.get('no_key_reason', 'no shared key')}"
     conflicts = sum(1 for d in c.items if d["kind"] == "field_conflict")
     fields = len({d["field"] for d in c.items if d["kind"] == "field_conflict"})
-    return (f"Compared {c.ta.name} ({p['rows_a']} records) with {c.tb.name} ({p['rows_b']}) on "
+    return (f"Compared {c.name_a} ({p['rows_a']} records) with {c.name_b} ({p['rows_b']}) on "
             f"{p['key']['label']}: {p['matched']} matched, {(p['only_in_a'] or {}).get('records', 0)} only in "
-            f"{c.ta.name}, {(p['only_in_b'] or {}).get('records', 0)} only in {c.tb.name}, "
+            f"{c.name_a}, {(p['only_in_b'] or {}).get('records', 0)} only in {c.name_b}, "
             f"{conflicts} field conflicts across {fields} fields.")

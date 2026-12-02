@@ -91,6 +91,8 @@ async def main(name: str, out: Path) -> int:
     home = out / "home"
     shutil.copytree(ROOT / "demo" / "home", home, ignore=shutil.ignore_patterns("audit"))
     (home / "sources.yaml").write_text(f"files:\n  allowed_paths: ['{DATA}']\n")
+    for p in [home, *home.rglob("*")]:  # an installation is owner-only, as `init` creates it
+        p.chmod(0o700 if p.is_dir() else 0o600)
     params = StdioServerParameters(command=str(ROOT / ".venv" / "bin" / "gohvio-lumi-mcp"), args=["--home", str(home)])
     async with Client(params) as c:
         await journey(name, c, out)

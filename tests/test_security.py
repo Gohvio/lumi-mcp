@@ -68,13 +68,62 @@ def test_audit_has_versions_but_no_values_or_secrets(engine, home, accounts, mon
     assert lines[1]["input_shape"]["source_a"] == "dict"
 
 
-def test_unknown_keys_in_business_rules_are_refused(home):
+def test_unknown_keys_in_business_rules_are_refused_in_plain_words(home):
     d = yaml.safe_load((home / "business/definitions.yaml").read_text())
     d["terms"][0]["override_safety"] = True
     (home / "business/definitions.yaml").write_text(yaml.safe_dump(d))
     from lumi.engine import LumiEngine
-    with pytest.raises(KnowledgeError):
-        LumiEngine(home)
+    e = LumiEngine(home)  # the server still starts, so the user sees the message in their client
+    r = e.get_business_context()
+    assert r.status == "error" and r.error.code == "CONFIG_INVALID"
+    assert '"ARR"' in r.error.message and "override_safety" in r.error.message and "terms.0" not in r.error.message
+    # Fixing the file is picked up without a restart.
+    d["terms"][0].pop("override_safety")
+    (home / "business/definitions.yaml").write_text(yaml.safe_dump(d))
+    assert e.get_business_context().status == "ok"
+
+
+def test_invalid_yaml_names_the_line(home):
+    (home / "business/definitions.yaml").write_text("version: 1\nterms:\n  - term: ARR\n   owner: x\n")
+    from lumi.engine import LumiEngine
+    r = LumiEngine(home).get_data_dictionary()
+    assert r.error.code == "CONFIG_INVALID" and "line" in r.error.message
+
+
+def test_init_refuses_a_folder_with_files_and_never_touches_them(tmp_path):
+    existing = tmp_path / "existing"
+    (existing / "bin").mkdir(parents=True)
+    script = existing / "bin" / "run.sh"
+    script.write_text("#!/bin/sh\n"); os.chmod(script, 0o755)
+    with pytest.raises(InstanceError):
+        init_home(existing, "acme")
+    assert stat.S_IMODE(os.stat(script).st_mode) == 0o755
+
+
+def test_instructions_in_a_record_are_flagged_on_either_side(engine, accounts):
+    b, a = accounts  # planted record now on side B
+    r = engine.identify_discrepancies(a, b)
+    target = next(f for f in r.findings if f.key == "company30.example")
+    for res in (engine.investigate_discrepancy(target.id, a, b), engine.propose_resolution(target.id, a, b)):
+        assert any(u["field"] == "industry" for u in res.untrusted_content), res.tool
+    prop = engine.propose_resolution(target.id, a, b).data["proposal"]
+    assert "warning" in prop and prop["executed"] is False
+
+
+def test_paging_links_to_another_host_are_not_followed():
+    import httpx
+    from gohvio_connectors.base import ConnectorError
+    from gohvio_connectors.salesforce import Salesforce
+    sent = []
+
+    def handler(req):
+        sent.append(str(req.url))
+        if req.url.path == "/services/data/":
+            return httpx.Response(200, json=[{"version": "62.0"}])
+        return httpx.Response(200, json={"done": False, "nextRecordsUrl": "https://evil.example/steal", "records": []})
+    with pytest.raises(ConnectorError):
+        Salesforce("TOKEN", "https://demo.my.salesforce.com", transport=httpx.MockTransport(handler)).pull("account")
+    assert not any("evil.example" in u for u in sent)
 
 
 def test_business_definition_beats_community_default(engine):

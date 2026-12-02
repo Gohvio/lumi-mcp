@@ -42,7 +42,10 @@ def write(home: Path, tool: str, args: Dict[str, Any], result: Dict[str, Any], d
         "duration_ms": duration_ms,
     }
     d = home / "audit"
-    d.mkdir(parents=True, exist_ok=True)
+    if not d.exists():
+        d.mkdir(mode=0o700, parents=True)
+        os.chmod(d, 0o700)
+    # Fails closed: if the audit line cannot be written, the tool call fails too.
     path = d / f"audit-{now:%Y-%m}.jsonl"
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:

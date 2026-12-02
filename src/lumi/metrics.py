@@ -52,17 +52,24 @@ def included(t: Table, c: Compute, period: Optional[Period]) -> Tuple[pd.Series,
         mask &= m.fillna(False).astype(bool)
     if c.date_field and period and (period.start or period.end):
         if c.date_field not in df.columns:
-            raise MetricError("FIELD_MISSING", f"{t.name} has no date field {c.date_field}.", "")
-        dates = pd.to_datetime(df[c.date_field], errors="coerce", utc=False, format="mixed")
-        blank = dates.isna() & mask
+            raise MetricError("FIELD_MISSING", f"{t.name} has no date field {c.date_field}.",
+                              "Map that field in the source, or correct date_field in the definition.")
+        # Gohvio's own date reading: one format per column, compared as calendar days
+        # (a time or time zone on the last day never drops a record).
+        fmt = xf._date_format(df[c.date_field])
+        if fmt == "ambiguous":
+            raise MetricError("AMBIGUOUS_DATES", f"{t.name}: {c.date_field} could be day-first or month-first.",
+                              "Export the dates as YYYY-MM-DD, then run again.")
+        days = pd.Series(xf._date_series(df[c.date_field], fmt), dtype=object).reindex(df.index)
+        blank = days.isna() & mask
         if blank.any():
             notes.append(f"{t.name}: {int(blank.sum())} records left out because {c.date_field} is blank or unreadable.")
-        in_period = dates.notna()
+        in_period = days.notna()
         if period.start:
-            in_period &= dates >= pd.Timestamp(period.start)
+            in_period &= days.map(lambda d: d is not None and d >= period.start)
         if period.end:
-            in_period &= dates <= pd.Timestamp(period.end)
-        mask &= in_period
+            in_period &= days.map(lambda d: d is not None and d <= period.end)
+        mask &= in_period.astype(bool)
     return mask, notes
 
 
@@ -74,7 +81,8 @@ def compute(t: Table, c: Compute, period: Optional[Period], term: str) -> Tuple[
         value = float(len(rows))
     else:
         if not c.measure or c.measure not in t.frame.columns:
-            raise MetricError("FIELD_MISSING", f"{t.name} has no measure field {c.measure}.", "")
+            raise MetricError("FIELD_MISSING", f"{t.name} has no measure field {c.measure}.",
+                                  "Map that field in the source, or correct measure in the definition.")
         if c.aggregate == "count_distinct":
             value = float(len({xf._norm_value(v) for v in rows[c.measure]} - {None}))
         else:
@@ -86,8 +94,10 @@ def compute(t: Table, c: Compute, period: Optional[Period], term: str) -> Tuple[
             if "currency" in rows.columns:
                 cur = {str(v).upper() for v in rows["currency"] if v}
                 if len(cur) > 1:
-                    notes.append(f"{t.name}: amounts are in {len(cur)} currencies ({', '.join(sorted(cur))}) and "
-                                 "were not converted.")
+                    # Never publish a total that adds different currencies together.
+                    value = None
+                    notes.append(f"{t.name}: amounts are in {len(cur)} currencies ({', '.join(sorted(cur))}); no "
+                                 "total is given. Say which currency and rate to use.")
     ids = t.meta.loc[rows.index, "source_id"] if "source_id" in t.meta.columns else pd.Series(dtype=object)
     record_ids = [str(v) for v in ids if v is not None][:RECORD_IDS_CAP]
     sub = replace(t, frame=rows.copy(), meta=t.meta.loc[rows.index].copy())

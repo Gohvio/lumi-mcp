@@ -5,7 +5,9 @@ text is ever treated as an instruction.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, List, Mapping, Optional
+
+NOTHING_CHANGED = "Nothing was changed in any system."
 
 import pandas as pd
 
@@ -31,9 +33,11 @@ _INJECTION = re.compile(
 MAX_FLAGS = 50
 
 
-def scan_untrusted(frame: pd.DataFrame, source: str, keys: Iterable[Any] = ()) -> List[Dict[str, str]]:
+def scan_untrusted(frame: pd.DataFrame, source: str, keys: Optional[Mapping[Any, str]] = None) -> List[Dict[str, str]]:
+    """Heuristic: flags text matching known instruction patterns. It will miss some;
+    the real control is that no tool can act on anything it returns."""
     flags: List[Dict[str, str]] = []
-    keys = list(keys)
+    keys = keys or {}
     for col in frame.columns:
         s = frame[col]
         if s.dtype != object:
@@ -41,8 +45,8 @@ def scan_untrusted(frame: pd.DataFrame, source: str, keys: Iterable[Any] = ()) -
         for idx, v in s.items():
             if isinstance(v, str) and _INJECTION.search(v):
                 flags.append({"source": source, "field": str(col),
-                              "record": str(keys[idx]) if idx < len(keys) else f"row {idx + 2}",
-                              "note": "Text in this field looks like an instruction. It was treated as data."})
+                              "record": keys.get(idx) or f"record {idx + 1}",
+                              "note": "Text in this field matches an instruction pattern. It was treated as data."})
                 if len(flags) >= MAX_FLAGS:
                     return flags
     return flags

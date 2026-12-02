@@ -118,9 +118,12 @@ class Guardrails(_Strict):
 def _load_yaml(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.MarkedYAMLError as e:
+        line = e.problem_mark.line + 1 if e.problem_mark else "?"
+        raise KnowledgeError(f"{path.name} line {line} is not valid YAML ({e.problem or 'syntax error'}).",
+                             f"Fix line {line} of {path}. Check indentation and colons.") from None
     except (OSError, yaml.YAMLError) as e:
-        raise KnowledgeError(f"Could not read {path.name}: {type(e).__name__}.",
-                             f"Fix the YAML in {path}.") from None
+        raise KnowledgeError(f"Could not read {path.name} ({type(e).__name__}).", f"Check {path}.") from None
 
 
 @dataclass
@@ -147,6 +150,20 @@ class Knowledge:
             return ResolvedTerm(biz[0], "business")
         default = self.community["default_terms"].get(key)
         return ResolvedTerm(default, "community_default") if default else None
+
+    def term_conflict(self, name: str) -> Optional[str]:
+        """An open question about this term that must be answered before it is used."""
+        key = dict_core.term_key(name)
+        if sum(dict_core.term_key(t.term) == key for t in self.definitions.terms) > 1:
+            return f'"{name}" is defined more than once in definitions.yaml. Which definition is approved?'
+        return None
+
+    def suggest(self, name: str) -> Optional[str]:
+        import difflib
+        names = [t.term for t in self.definitions.terms]
+        hit = difflib.get_close_matches(name, names, n=1, cutoff=0.6) or \
+            difflib.get_close_matches(name.lower(), [n.lower() for n in names], n=1, cutoff=0.6)
+        return next((n for n in names if n.lower() == hit[0].lower()), None) if hit else None
 
     def conflicts(self) -> List[str]:
         """Questions the business must answer; Lumi never picks one silently."""
@@ -211,15 +228,16 @@ def load(home: Path) -> Knowledge:
             dict_core.clean_fields({"term": t.term, "kind": t.kind, "definition": t.definition,
                                     "calculation": t.calculation, "owner": t.owner})
     except (ValidationError, dict_core.InvalidTerm) as e:
-        raise KnowledgeError(f"definitions.yaml is not valid: {_short(e)}",
-                             "Fix the listed field; unknown keys are refused on purpose.") from None
+        raise KnowledgeError(f"definitions.yaml: {_short(e, raw_defs, 'terms', 'term')}",
+                             "Fix that entry in business/definitions.yaml and try again.") from None
     try:
         guardrails = Guardrails.model_validate(raw_rules)
         probe = RulesEngine()
         for r in guardrails.rules:  # every rule must load in Gohvio's engine
             probe.add_rule_from_dict(r.model_dump(exclude_none=True, exclude={"object", "term"}))
     except ValidationError as e:
-        raise KnowledgeError(f"guardrails.yaml is not valid: {_short(e)}", "Fix the listed rule.") from None
+        raise KnowledgeError(f"guardrails.yaml: {_short(e, raw_rules, 'rules', 'rule_id')}",
+                             "Fix that rule in business/guardrails.yaml and try again.") from None
     except (ValueError, KeyError) as e:
         raise KnowledgeError(f"guardrails.yaml has a rule Gohvio's engine cannot load: {e}",
                              "Check operator and rule_type names.") from None
@@ -238,11 +256,26 @@ def load(home: Path) -> Knowledge:
                      community=_community(), problems=problems, fingerprint=h.hexdigest()[:16])
 
 
-def _short(e: Exception) -> str:
-    if isinstance(e, ValidationError):
-        err = e.errors()[0]
-        return f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
-    return str(e)[:200]
+def _short(e: Exception, raw: Any = None, list_key: str = "", name_key: str = "") -> str:
+    """A validation error in the business's words: the entry's name, not 'terms.0'."""
+    if not isinstance(e, ValidationError):
+        return str(e)[:200]
+    err = e.errors()[0]
+    loc = list(err["loc"])
+    where = ".".join(str(x) for x in loc)
+    if len(loc) >= 2 and loc[0] == list_key and isinstance(loc[1], int):
+        try:
+            entry = (raw or {})[list_key][loc[1]]
+            label = entry.get(name_key) if isinstance(entry, dict) else None
+        except (KeyError, IndexError, TypeError):
+            label = None
+        field = ".".join(str(x) for x in loc[2:]) or "entry"
+        where = f'"{label}"' if label else f"entry {loc[1] + 1}"
+        where += f", field '{field}'"
+    msg = {"extra_forbidden": "is not a recognised field (check the spelling)",
+           "literal_error": f"must be one of: {err.get('ctx', {}).get('expected', '')}",
+           "missing": "is required"}.get(err["type"], err["msg"])
+    return f"{where} {msg}."
 
 
 def canonical_json(obj: Any) -> str:

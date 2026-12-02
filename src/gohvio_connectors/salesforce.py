@@ -92,7 +92,7 @@ class Salesforce:
             rows.append(row)
             meta.append({"source_id": rec.get("Id"), "last_modified": rec.get("LastModifiedDate"),
                          "url": f"{self._base}/{rec.get('Id')}"})
-        return build_table("salesforce", obj, f"salesforce:{obj}", rows, meta,
+        return build_table("salesforce", obj, "salesforce", rows, meta,
                            datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     def ping(self) -> bool:

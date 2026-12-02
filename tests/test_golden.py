@@ -48,9 +48,15 @@ def test_arr_reconciliation_explains_the_gap(engine, deals):
     assert r.definitions_applied[0].layer == "business"
     amount = _by(r.findings, kind="field_conflict", field="amount")
     assert sorted(f.money for f in amount) == [2000.0, 2000.0, 2000.0]
-    # Deal 19 is Closed Won in HubSpot only, so only HubSpot's ARR includes it.
-    missing = _by(r.findings, kind="missing_in_b")
-    assert [f.key for f in missing] == ["Deal 19"] and not _by(r.findings, kind="missing_in_a")
+    # Deal 19 exists in both systems; it is Closed Won in HubSpot only, so the ARR
+    # definition counts it on one side. It must be explained by the stage, never as "missing".
+    assert not _by(r.findings, kind="missing_in_a") and not _by(r.findings, kind="missing_in_b")
+    stage = _by(r.findings, kind="field_conflict", field="stage")
+    assert [f.key for f in stage] == ["Deal 19"] and "Counted in hubspot" in stage[0].cause_evidence
+    assert ("excluded_by_definition", 1) in [(c.cause, c.count) for c in r.root_causes]
+    # Every finding behind a gap can be investigated.
+    for f in r.findings:
+        assert engine.investigate_discrepancy(f.id, *deals).status == "ok"
 
 
 def test_undefined_metric_asks_instead_of_guessing(engine, deals):

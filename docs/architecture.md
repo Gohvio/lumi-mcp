@@ -104,7 +104,7 @@ Each tells the client to fetch the business's definition first and never substit
 
 ## 7. Testing and verification
 
-- `pytest` (40 tests) covers:
+- `pytest` (54 tests) covers:
   - golden planted results;
   - determinism over three runs;
   - connector requests being GET only;
@@ -121,6 +121,7 @@ Each tells the client to fetch the business's definition first and never substit
 
 - **CRM-side read-only cannot be verified by the server.** The design relies on the business granting read-only credentials. `get_connected_sources` says this plainly.
 - **Live CRM behaviour is unverified.** Connector tests use recorded responses. A sandbox run is the next proof.
+- **The engine is borrowed through private helpers.** `discrepancies.py` raises `cross_file.SAMPLE_ROWS` under a lock and calls `_index_by_key`, `_norm_value`, `_to_number`, `_date_series`. Upstream follow-up: add a `sample_rows` parameter and public helpers in Gohvio's engine, then re-sync.
 - **The mirror is a copy.** It must be re-synced when Gohvio's engine changes. The lock makes drift visible but does not prevent it. Long-term, extract the engine into a package both repos depend on.
 - **Personal data:** contact records include names and emails, and they flow to the user's own AI client. That is the business's choice, but it should be stated in their own privacy notices.
 - **Prompt injection** is flagged and contained (no actions exist), not eliminated. A client that also holds write tools for other systems needs its own controls.

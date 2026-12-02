@@ -126,7 +126,7 @@ class Instance:
                 raise ConnectorError("NOT_CONNECTED", "Salesforce is not connected in this installation.",
                                      "Set salesforce.enabled, instance_url and a read-only token location.")
             return Salesforce(token, c.instance_url)
-        raise ConnectorError("INVALID_INPUT", f"Unknown system {system}.", "")
+        raise ConnectorError("INVALID_INPUT", f"Unknown system {system}.", "Use hubspot, salesforce, file or records.")
 
     def load(self, ref: SourceRef) -> Table:
         if ref.system in ("hubspot", "salesforce"):
@@ -143,11 +143,12 @@ class Instance:
             return table
         if ref.system == "file":
             if not ref.path:
-                raise ConnectorError("INVALID_INPUT", "A file source needs a path.", "")
+                raise ConnectorError("INVALID_INPUT", "A file source needs a path.",
+                                     "Pass the file name inside an allowed folder, e.g. hubspot_companies.csv.")
             return read_file(ref.path, ref.object, self.allowed_roots(), ref.label or "")
         if ref.system == "records":
             return from_records(ref.records or [], ref.object, ref.label or "records")
-        raise ConnectorError("INVALID_INPUT", f"Unknown system {ref.system}.", "")
+        raise ConnectorError("INVALID_INPUT", f"Unknown system {ref.system}.", "Use hubspot, salesforce, file or records.")
 
     def connected(self) -> List[Dict[str, Any]]:
         out = []
@@ -181,19 +182,38 @@ files:
 """
 
 
+def _write_private(path: Path, text: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def init_home(home: Path, instance_id: str, business_name: str = "") -> Path:
+    """Create a new installation. Refuses any folder that already has content, and
+    only ever sets permissions on what it creates itself."""
     home = home.expanduser().resolve()
     if (home / "instance.yaml").exists():
         raise InstanceError(f"{home} is already an installation.", "Use a different --home.")
-    for d in (home, home / "business" / "playbooks", home / "audit", home / "data"):
-        d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o700)
-    InstanceCfg(instance_id=instance_id, business_name=business_name)  # validate
-    (home / "instance.yaml").write_text(yaml.safe_dump({"instance_id": instance_id, "business_name": business_name}))
-    (home / "sources.yaml").write_text(TEMPLATE_SOURCES)
-    (home / "business" / "definitions.yaml").write_text("version: 1\nterms: []\n")
-    (home / "business" / "guardrails.yaml").write_text("version: 1\nrules: []\n")
-    for f in home.rglob("*"):
-        if f.is_file():
-            os.chmod(f, 0o600)
+    if home.exists() and any(home.iterdir()):
+        raise InstanceError(f"{home} already has files in it.", "Choose a new, empty folder for this installation.")
+    InstanceCfg(instance_id=instance_id, business_name=business_name)  # validate before creating anything
+    for d in (home, home / "business", home / "business" / "playbooks", home / "audit", home / "data"):
+        d.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)  # mkdir's mode is reduced by umask; these are folders we just created
+    _write_private(home / "instance.yaml", yaml.safe_dump({"instance_id": instance_id, "business_name": business_name}))
+    _write_private(home / "sources.yaml", TEMPLATE_SOURCES)
+    _write_private(home / "business" / "definitions.yaml", "version: 1\nterms: []\n")
+    _write_private(home / "business" / "guardrails.yaml", "version: 1\nrules: []\n")
     return home
+
+
+def loose_permissions(home: Path) -> List[str]:
+    """Paths in an installation that other users on this machine can read."""
+    out = []
+    for p in [home, *home.rglob("*")]:
+        try:
+            if os.stat(p).st_mode & 0o077:
+                out.append(str(p))
+        except OSError:
+            continue
+    return out[:10]
