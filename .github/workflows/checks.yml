@@ -46,6 +46,11 @@ jobs:
       - name: Tests (pytest)
         run: .venv/bin/python -m pytest -q -p no:warnings
 
+      - name: Verification skill, every journey (verify-lumi-mcp, pstack method)
+        run: |
+          .claude/skills/verify-lumi-mcp/verify.sh doctor
+          .claude/skills/verify-lumi-mcp/verify.sh drive all
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
