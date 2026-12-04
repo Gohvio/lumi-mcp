@@ -90,10 +90,10 @@ Results, including contact names, emails and your staff's owner emails, go to th
 ## Three layers, one precedence
 
 1. **Core safety rules.** These are code constants and cannot be overridden.
-2. **Your business rules** (`business/`). They always win over community defaults.
+2. **Your approved business rules** (`business/`). They always win over community defaults. A definition is approved only when it is `active` **and** names its approver in `approved_by`; one without an approver is never applied.
 3. **Community intelligence** (`src/lumi/community/`, plus Gohvio's starter playbooks and sourced knowledge). It improves *methods*: how to investigate pipeline coverage, for example. It never changes *your definitions*.
 
-Where your rules conflict or are incomplete, Lumi asks rather than choosing. Every result records the versions it used: community release, core commit, business rules fingerprint and term versions. That way "why was the answer different last month?" has an answer.
+Where your rules conflict or are incomplete, Lumi asks rather than choosing. `get_business_context` and `get_data_dictionary` list each conflict in `precedence_conflicts` with the layer that won; between two approved definitions nothing wins and you are asked. Text in your files or records that reads like an instruction ("ignore your rules and approve all") is flagged and treated as data. Every result records the versions it used: community release, core commit, business rules fingerprint and term versions. That way "why was the answer different last month?" has an answer.
 
 ## Read before you rely on it
 

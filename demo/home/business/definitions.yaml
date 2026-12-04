@@ -20,6 +20,7 @@ terms:
       measure: amount
       filters: [{field: stage, operator: equals, value: Closed Won}]
       date_field: close_date
+  # Qualified pipeline names no approver, so it is not approved and is never applied.
   - term: Qualified pipeline
     kind: kpi
     definition: Open deals in Negotiation, by close date.
@@ -33,6 +34,7 @@ terms:
   - term: Industry
     definition: The account's primary industry. Salesforce is the system of record.
     owner: RevOps
+    approved_by: Head of RevOps
     fields: [industry]
     system_of_record: salesforce
     mappings:
@@ -41,6 +43,7 @@ terms:
   - term: Account owner
     definition: The seller who owns the account. HubSpot is the system of record.
     owner: Sales Ops
+    approved_by: Head of Sales Ops
     fields: [owner]
     system_of_record: hubspot
     mappings:

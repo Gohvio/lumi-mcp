@@ -57,6 +57,7 @@ class DefinitionApplied(BaseModel):
     term: str
     version: Optional[int] = None
     status: str
+    approved: bool = False  # active AND a named approver (business); community defaults are never "approved"
     layer: Literal["business", "community_default"]
 
 

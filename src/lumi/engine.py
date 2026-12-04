@@ -123,7 +123,7 @@ class LumiEngine:
             r = self.kn.term(n)
             if r and not (business_only and r.layer != "business"):
                 out.append(DefinitionApplied(term=r.term.term, version=r.term.version, status=r.term.status,
-                                             layer=r.layer))
+                                             approved=r.layer == "business" and r.term.approved, layer=r.layer))
         return out
 
     def _pair(self, a: SourceRef, b: SourceRef):
@@ -150,8 +150,10 @@ class LumiEngine:
             elif topic and not terms and (s := kn.suggest(topic)):
                 q.append(f'No definition matches "{topic}". Did you mean "{s}"?')
             data = {
-                "precedence": ["core safety rules (cannot be overridden)", "business definitions and guardrails",
-                               "approved community methods and starter playbooks"],
+                "precedence": ["core safety rules (cannot be overridden)",
+                               "business definitions with a named approver, and business guardrails",
+                               "Gohvio defaults: community methods and starter playbooks"],
+                "precedence_conflicts": kn.precedence_conflicts(),
                 "safety_rules": SAFETY_RULES,
                 "definitions": [t.model_dump(exclude_defaults=True) for t in terms],
                 "guardrails": [r.model_dump(exclude_none=True) for r in rules],
@@ -185,7 +187,8 @@ class LumiEngine:
                             for k, t in sorted(kn.community["default_terms"].items()) if k not in biz]
             return self._base("get_data_dictionary", "ok", f"{len(entries)} term(s).",
                               definitions_applied=self._applied([e["term"] for e in entries]),
-                              data={"terms": entries}, questions=kn.conflicts())
+                              data={"terms": entries, "precedence_conflicts": kn.precedence_conflicts()},
+                              questions=kn.conflicts())
         return self._run("get_data_dictionary", {"term": term}, go)
 
     # ---------- 3. connected sources ----------
@@ -240,6 +243,10 @@ class LumiEngine:
                 raise ConnectorError("INVALID_INPUT", f"Pass one or two sources (got {len(sources)}).",
                                      "Reconcile two sources at a time; run again for a third.")
             r = kn.term(term)
+            if (r is None or r.layer != "business") and kn.business_entries(term):
+                return self._base("reconcile_metrics", "needs_clarification",
+                                  f'"{term}" has no approved definition in this business; nothing was calculated.',
+                                  questions=kn.conflicts() or [f'Name the approver of "{term}" (approved_by).'])
             if r is None or r.layer != "business":
                 s = kn.suggest(term)
                 return self._base("reconcile_metrics", "needs_clarification",
@@ -248,9 +255,9 @@ class LumiEngine:
                                              "Add it, with a compute block, to definitions.yaml."])
             t = r.term
             conflict = kn.term_conflict(t.term)
-            if conflict or t.status != "active" or t.compute is None:
+            if conflict or not t.approved or t.compute is None:
                 why = "has conflicting definitions" if conflict else \
-                    "is not approved" if t.status != "active" else "has no compute block"
+                    "is not approved (no approver)" if not t.approved else "has no compute block"
                 return self._base("reconcile_metrics", "needs_clarification", f'"{t.term}" {why}; nothing was calculated.',
                                   questions=[conflict or f'Approve "{t.term}" and give it a compute block (object, '
                                              "aggregate, measure, filters, date_field)."])

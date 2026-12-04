@@ -39,8 +39,11 @@ def draft(wf: WorkflowInput, kn: Knowledge, connected: List[Dict[str, Any]]) -> 
             fail("NO_DEFINITION", f'"{name}" is not in the business definitions.')
         elif r.layer != "business":
             fail("COMMUNITY_DEFAULT", f'"{name}" only has a community default; the business has not defined it.')
-        elif r.term.status != "active":
-            fail("NOT_APPROVED", f'"{name}" is {r.term.status}, not approved.')
+        elif not r.term.approved:
+            why = "has no approver" if r.term.status == "active" else f"is {r.term.status}"
+            fail("NOT_APPROVED", f'"{name}" {why}, so it is not approved.')
+        elif conflict := kn.term_conflict(name):
+            fail("CONFLICT", conflict)
         else:
             defs.append(f"{r.term.term} v{r.term.version}")
             if wf.kind == "metric_reconciliation" and r.term.compute is None:
@@ -57,7 +60,7 @@ def draft(wf: WorkflowInput, kn: Knowledge, connected: List[Dict[str, Any]]) -> 
         if s.system == "records":
             fail("RECORDS_SOURCE", "A recurring workflow cannot depend on records pasted in once; "
                                    "use a connected system or a file location.")
-    rule_ids = sorted({rid for name in wf.terms if (r := kn.term(name)) and r.layer == "business"
+    rule_ids = sorted({rid for name in wf.terms if (r := kn.term(name)) and r.layer == "business" and r.term.approved
                        for rid in r.term.rule_ids})
     spec = WorkflowSpec(
         name=wf.name, objective=wf.objective,
