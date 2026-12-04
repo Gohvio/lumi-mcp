@@ -252,3 +252,10 @@ def test_a_proposed_revision_is_noted_but_does_not_block_the_workflow(home):
         terms=["ARR"], sources=[SourceRef(system="file", object="deal", path="x.csv")]))
     assert wf.status == "ok" and "0 issue(s)" in wf.summary
     assert any("proposed" in q and "approved by CFO applies" in q for q in wf.questions)
+
+
+def test_server_version_matches_the_package():
+    import re
+    from lumi.engine import VERSION
+    toml = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
+    assert VERSION == re.search(r'^version = "([^"]+)"', toml, re.M).group(1) == "0.2.0"

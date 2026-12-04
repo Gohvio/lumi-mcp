@@ -19,7 +19,7 @@ from .instance import Instance, InstanceError
 from .knowledge import Knowledge, KnowledgeError, load as load_knowledge, _community
 from .safety import NOTHING_CHANGED, SAFETY_RULES, clip, scan_untrusted
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 _CORE_COMMIT_FILE = Path(__file__).resolve().parent.parent / "gohvio_core" / "SOURCE_COMMIT"
 
 CAUSE_PLAIN = {

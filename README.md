@@ -6,7 +6,7 @@ Find where HubSpot, Salesforce and your spreadsheets disagree. Reconcile ARR wit
 
 All of it runs on your machine, with your credentials, from any MCP-compatible AI client.
 
-It is read and propose only (v0.1): nothing is written to any system, and nothing is scheduled or executed.
+It is read and propose only (v0.2): nothing is written to any system, and nothing is scheduled or executed.
 
 ```
 Claude · ChatGPT · any MCP client
@@ -104,7 +104,7 @@ Where your rules conflict or are incomplete, Lumi asks rather than choosing. `ge
 
 ## Status
 
-v0.1. Read and propose only.
+v0.2. Read and propose only.
 - **Tested with:** the MCP Python SDK client and the MCP Inspector CLI (TypeScript SDK).
 - **Not yet verified:** other clients, and live HubSpot/Salesforce accounts. Connector tests use recorded responses.
 

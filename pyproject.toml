@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gohvio-lumi-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source, client-agnostic MCP server: Gohvio's business context, deterministic checks and Lumi's investigation method for your own CRM data."
 readme = "README.md"
 # SPDX license expression (PEP 639). Current setuptools rejects a
