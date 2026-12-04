@@ -29,4 +29,4 @@
 4. Document the minimum read-only permission at the source system.
 5. Add tests with `httpx.MockTransport`, as in `tests/test_connectors.py`.
 
-By contributing you agree your contribution is licensed under AGPL-3.0-only.
+By contributing you agree your contribution is licensed under Apache-2.0.

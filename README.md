@@ -1,5 +1,7 @@
 # Gohvio Lumi MCP
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
+
 Find where HubSpot, Salesforce and your spreadsheets disagree. Reconcile ARR with **your own** definition. Get a proposed fix for each discrepancy, decided by your system of record.
 
 All of it runs on your machine, with your credentials, from any MCP-compatible AI client.
@@ -106,4 +108,8 @@ v0.1. Read and propose only.
 - **Tested with:** the MCP Python SDK client and the MCP Inspector CLI (TypeScript SDK).
 - **Not yet verified:** other clients, and live HubSpot/Salesforce accounts. Connector tests use recorded responses.
 
-Licence: AGPL-3.0-only. The engine in `src/gohvio_core` is mirrored from Gohvio's application at the commit in `CORE_SOURCE.lock`.
+## Licence
+
+Apache-2.0. The licence text is [LICENSE](LICENSE). Copyright 2026 Gohvio / Emily Goh is in [NOTICE](NOTICE).
+
+The engine in `src/gohvio_core` is mirrored from Gohvio's application at the commit in `CORE_SOURCE.lock`.

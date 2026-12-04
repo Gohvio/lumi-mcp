@@ -7,7 +7,10 @@ name = "gohvio-lumi-mcp"
 version = "0.1.0"
 description = "Open-source, client-agnostic MCP server: Gohvio's business context, deterministic checks and Lumi's investigation method for your own CRM data."
 readme = "README.md"
-license = "AGPL-3.0-only"
+# SPDX license expression (PEP 639). Current setuptools rejects a
+# `License ::` classifier next to this field, so the expression is the metadata.
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = [
   "mcp>=2.3,<3",
