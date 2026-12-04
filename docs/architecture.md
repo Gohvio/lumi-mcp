@@ -39,7 +39,7 @@ See [SECURITY.md](../SECURITY.md) and [RESPONSIBILITIES.md](../RESPONSIBILITIES.
 
 - **Layer 1 · Community** (`src/lumi/community`, plus starter playbooks and knowledge from the mirror): methods, starter playbooks, catalogs. Released and versioned (`manifest.yaml`), adopted by upgrading.
 - **Layer 2 · Business** (`<home>/business`): definitions with `compute`, `system_of_record`, mappings, owner, version and approval; guardrails in Gohvio's rule format; playbooks. Unknown keys are refused.
-- **Layer 3 · Runtime** (`lumi.knowledge.Knowledge`): `term()` resolves business first, then a labelled community default. `conflicts()` turns duplicates, unapproved terms and competing systems of record into questions. Safety rules sit above both layers.
+- **Layer 3 · Runtime** (`lumi.knowledge.Knowledge`): `term()` resolves core safety rules > approved business definitions (active and `approved_by` set) > a labelled community default. `precedence_conflicts()` lists every conflict with the layer that won (`winner` is null between equals, which become questions via `conflicts()`). Unapproved definitions are never applied, and are never used as a system of record.
 - **Reproducibility:** every result carries `versions`. The same versions return the same answer (`tests/test_determinism.py`).
 - **Contributions:** see [CONTRIBUTING.md](../CONTRIBUTING.md).
 

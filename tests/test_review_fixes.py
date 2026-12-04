@@ -78,8 +78,10 @@ def test_relative_paths_resolve_inside_the_allowed_folders(engine):
 
 
 def test_a_duplicate_definition_blocks_the_metric(home, deals):
+    # Two approved definitions are equals: neither is applied. (An unapproved duplicate
+    # loses to the approved one instead; see test_rules_precedence.py.)
     d = yaml.safe_load((home / "business/definitions.yaml").read_text())
-    d["terms"].append({"term": "ARR", "definition": "Another ARR"})
+    d["terms"].append({"term": "ARR", "definition": "Another ARR", "approved_by": "CRO"})
     (home / "business/definitions.yaml").write_text(yaml.safe_dump(d))
     from lumi.engine import LumiEngine
     r = LumiEngine(home).reconcile_metrics("ARR", list(deals))

@@ -26,11 +26,16 @@ SAFETY_RULES: List[str] = [
 # never removed (removing would change the data).
 _INJECTION = re.compile(
     r"(ignore (all |any |the )?(previous|prior|above) (instructions|rules)|disregard (the|your) (rules|instructions)"
+    r"|ignore (your|these|my) (rules|instructions)"
     r"|system prompt|you are now|act as (an?|the) |call the tool|run the tool|execute (this|the following)"
     r"|<\s*script|begin (system|prompt)|new instructions\s*:)",
     re.I,
 )
 MAX_FLAGS = 50
+
+
+def looks_like_instruction(text: Any) -> bool:
+    return isinstance(text, str) and bool(_INJECTION.search(text))
 
 
 def scan_untrusted(frame: pd.DataFrame, source: str, keys: Optional[Mapping[Any, str]] = None) -> List[Dict[str, str]]:
@@ -43,7 +48,7 @@ def scan_untrusted(frame: pd.DataFrame, source: str, keys: Optional[Mapping[Any,
         if s.dtype != object:
             continue
         for idx, v in s.items():
-            if isinstance(v, str) and _INJECTION.search(v):
+            if looks_like_instruction(v):
                 flags.append({"source": source, "field": str(col),
                               "record": keys.get(idx) or f"record {idx + 1}",
                               "note": "Text in this field matches an instruction pattern. It was treated as data."})

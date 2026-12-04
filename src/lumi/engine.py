@@ -19,7 +19,7 @@ from .instance import Instance, InstanceError
 from .knowledge import Knowledge, KnowledgeError, load as load_knowledge, _community
 from .safety import NOTHING_CHANGED, SAFETY_RULES, clip, scan_untrusted
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 _CORE_COMMIT_FILE = Path(__file__).resolve().parent.parent / "gohvio_core" / "SOURCE_COMMIT"
 
 CAUSE_PLAIN = {
@@ -118,12 +118,18 @@ class LumiEngine:
                           pulled_at=t.pulled_at, notes=list(t.notes))
 
     def _applied(self, names: List[str], business_only: bool = False) -> List[DefinitionApplied]:
-        out = []
+        out, seen = [], set()
         for n in names:
+            key = dict_core.term_key(n)
+            if key in seen or self.kn.term_conflict(n):  # equals: nothing is applied, so nothing is listed
+                continue
+            seen.add(key)
             r = self.kn.term(n)
+            if r and r.layer == "business" and not r.term.approved:  # not approved: not applied
+                continue
             if r and not (business_only and r.layer != "business"):
                 out.append(DefinitionApplied(term=r.term.term, version=r.term.version, status=r.term.status,
-                                             layer=r.layer))
+                                             approved=r.layer == "business" and r.term.approved, layer=r.layer))
         return out
 
     def _pair(self, a: SourceRef, b: SourceRef):
@@ -150,8 +156,10 @@ class LumiEngine:
             elif topic and not terms and (s := kn.suggest(topic)):
                 q.append(f'No definition matches "{topic}". Did you mean "{s}"?')
             data = {
-                "precedence": ["core safety rules (cannot be overridden)", "business definitions and guardrails",
-                               "approved community methods and starter playbooks"],
+                "precedence": ["core safety rules (cannot be overridden)",
+                               "business definitions with a named approver, and business guardrails",
+                               "Gohvio defaults: community methods and starter playbooks"],
+                "precedence_conflicts": kn.precedence_conflicts(),
                 "safety_rules": SAFETY_RULES,
                 "definitions": [t.model_dump(exclude_defaults=True) for t in terms],
                 "guardrails": [r.model_dump(exclude_none=True) for r in rules],
@@ -177,15 +185,19 @@ class LumiEngine:
                                       f'"{term}" is not defined by this business or the community defaults.',
                                       questions=[f'Did you mean "{s}"?' if s else
                                                  f'How does your business define "{term}"? Add it to definitions.yaml.'])
-                entries = [{"layer": r.layer, **r.term.model_dump(exclude_defaults=True)}]
+                shown = [t for t in kn.business_entries(term) if t.approved] if kn.term_conflict(term) else [r.term]
+                entries = [{"layer": r.layer, "approved": r.layer == "business" and t.approved,
+                            **t.model_dump(exclude_defaults=True)} for t in shown]
             else:
-                biz = {dict_core.term_key(t.term) for t in kn.definitions.terms}
-                entries = [{"layer": "business", **t.model_dump(exclude_defaults=True)} for t in kn.definitions.terms]
-                entries += [{"layer": "community_default", **t.model_dump(exclude_defaults=True)}
+                biz = {dict_core.term_key(t.term) for t in kn.definitions.terms if t.approved}
+                entries = [{"layer": "business", "approved": t.approved, **t.model_dump(exclude_defaults=True)}
+                           for t in kn.definitions.terms]
+                entries += [{"layer": "community_default", "approved": False, **t.model_dump(exclude_defaults=True)}
                             for k, t in sorted(kn.community["default_terms"].items()) if k not in biz]
             return self._base("get_data_dictionary", "ok", f"{len(entries)} term(s).",
                               definitions_applied=self._applied([e["term"] for e in entries]),
-                              data={"terms": entries}, questions=kn.conflicts())
+                              data={"terms": entries, "precedence_conflicts": kn.precedence_conflicts()},
+                              questions=kn.conflicts())
         return self._run("get_data_dictionary", {"term": term}, go)
 
     # ---------- 3. connected sources ----------
@@ -240,6 +252,10 @@ class LumiEngine:
                 raise ConnectorError("INVALID_INPUT", f"Pass one or two sources (got {len(sources)}).",
                                      "Reconcile two sources at a time; run again for a third.")
             r = kn.term(term)
+            if (r is None or r.layer != "business") and kn.business_entries(term):
+                return self._base("reconcile_metrics", "needs_clarification",
+                                  f'"{term}" has no approved definition in this business; nothing was calculated.',
+                                  questions=[f'Name the approver of "{term}" in approved_by to calculate it.'])
             if r is None or r.layer != "business":
                 s = kn.suggest(term)
                 return self._base("reconcile_metrics", "needs_clarification",
@@ -248,11 +264,12 @@ class LumiEngine:
                                              "Add it, with a compute block, to definitions.yaml."])
             t = r.term
             conflict = kn.term_conflict(t.term)
-            if conflict or t.status != "active" or t.compute is None:
+            if conflict or not t.approved or t.compute is None:
                 why = "has conflicting definitions" if conflict else \
-                    "is not approved" if t.status != "active" else "has no compute block"
+                    "is not approved (no approver)" if not t.approved else "has no compute block"
                 return self._base("reconcile_metrics", "needs_clarification", f'"{t.term}" {why}; nothing was calculated.',
-                                  questions=[conflict or f'Approve "{t.term}" and give it a compute block (object, '
+                                  questions=[conflict or (f'Name the approver of "{t.term}" in approved_by to calculate it.'
+                                                          if not t.approved else '') or f'Give "{t.term}" a compute block (object, '
                                              "aggregate, measure, filters, date_field)."])
             if any(s.object != t.compute.object for s in sources):
                 raise ConnectorError("INVALID_INPUT", f'"{t.term}" is computed on {t.compute.object} records.',
@@ -275,7 +292,7 @@ class LumiEngine:
                 summary += f". Gap {gap:+,.2f} ({calcs[1].source} minus {calcs[0].source})."
             q = [n for n in notes if "currenc" in n]
             return self._base("reconcile_metrics", "needs_clarification" if q else "partial" if notes else "ok",
-                              f"{t.term} ({metrics.describe(t.compute)}): {summary}", questions=q,
+                              f"{t.term} ({metrics.describe(t.compute)}): {summary}", questions=q + kn.term_questions(t.term),
                               untrusted_content=[f for x in tables for f in scan_untrusted(x.frame, x.name)],
                               sources=[self._used(x) for x in tables], period=period,
                               definitions_applied=self._applied([term], business_only=True), calculations=calcs,
@@ -447,8 +464,9 @@ class LumiEngine:
     def draft_workflow(self, wf: WorkflowInput) -> Result:
         def go() -> Result:
             spec, checks = workflows.draft(wf, self.kn, self.inst.connected())
-            return self._base("draft_workflow", "needs_clarification" if checks else "ok",
-                              f"Draft workflow '{spec.name}': {len(checks)} issue(s) to resolve. "
+            blocking = [c for c in checks if c.cause != "CONFLICT_NOTE"]  # notes are shown, never block
+            return self._base("draft_workflow", "needs_clarification" if blocking else "ok",
+                              f"Draft workflow '{spec.name}': {len(blocking)} issue(s) to resolve. "
                               "Draft only; not scheduled or activated.",
                               findings=checks, questions=[c.title for c in checks],
                               definitions_applied=self._applied(list(wf.terms)), data={"workflow": spec.model_dump()},

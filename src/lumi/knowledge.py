@@ -7,7 +7,11 @@ Layer 1 · Community: shipped in this package and versioned with it: reusable
 Layer 2 · Business: the installing business's own files under <home>/business/:
   definitions.yaml, guardrails.yaml, playbooks/. Only the business edits them.
 Layer 3 · Runtime: `Knowledge.term()` resolves a term with the precedence
-  business > community default; safety rules (lumi.safety) sit above both.
+  core safety rules > approved business definitions > Gohvio (community) defaults.
+  A business definition is approved only when its status is active AND it names
+  an approver (`approved_by`). An unapproved definition is never applied.
+  `Knowledge.precedence_conflicts()` lists every conflict and which layer won;
+  between equals (two approved definitions) no layer wins and the business is asked.
 
 A community contribution can improve a METHOD (how to investigate pipeline
 coverage). It cannot change a company's DEFINITION (what counts as qualified
@@ -17,6 +21,7 @@ used only where the business has none, always labelled as such.
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from gohvio_core.dictionary import core as dict_core
 from gohvio_core.guardrails import department_playbooks as dp
 from gohvio_core.guardrails.rules_engine import RulesEngine
+
+from .safety import looks_like_instruction
 
 COMMUNITY_DIR = Path(__file__).resolve().parent / "community"
 FILTER_OPS = ("equals", "not_equals", ">", "<", ">=", "<=", "in", "not_in",
@@ -82,11 +89,34 @@ class Term(_Strict):
     mappings: List[Mapping] = []
     status: Literal["active", "proposed", "not_applicable", "removed"] = "active"
     version: int = Field(1, ge=1)
-    approved_by: str = ""
+    approved_by: str = Field("", max_length=80)
     effective_date: str = ""
     fields: List[str] = Field(default_factory=list, description="canonical columns this term governs")
     system_of_record: Optional[str] = Field(None, max_length=40)
     compute: Optional[Compute] = None
+
+    @property
+    def approved(self) -> bool:
+        """Approved means someone is named as approver. Status alone is not enough."""
+        return self.status == "active" and is_named_approver(self.approved_by)
+
+
+# Values that fill the approved_by slot without naming anyone.
+APPROVER_PLACEHOLDERS = {"tbd", "tba", "tbc", "none", "n/a", "na", "null", "nil", "pending", "unknown",
+                         "todo", "to do", "no", "nobody", "not approved", "unapproved", "?", "t.b.d", "t.b.a",
+                         "awaiting", "awaiting approval", "none yet", "not yet"}
+
+
+def is_named_approver(value: str) -> bool:
+    """A real name or role: has a letter or digit, is not a placeholder, is not an instruction."""
+    v = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")  # invisible formatting characters
+    v = " ".join(v.split()).strip(" .-_")
+    return (any(ch.isalnum() for ch in v) and v.lower() not in APPROVER_PLACEHOLDERS
+            and not looks_like_instruction(v))
+
+
+def equals_question(name: str) -> str:
+    return f'"{name}" is defined more than once in definitions.yaml, each with an approver. Which definition applies?'
 
 
 class Definitions(_Strict):
@@ -143,21 +173,99 @@ class Knowledge:
     problems: List[str] = field(default_factory=list)
     fingerprint: str = ""
 
-    # ---- runtime precedence ----
-    def term(self, name: str) -> Optional[ResolvedTerm]:
+    # ---- runtime precedence: safety > approved business > Gohvio default ----
+    def business_entries(self, name: str) -> List[Term]:
         key = dict_core.term_key(name)
-        biz = [t for t in self.definitions.terms if dict_core.term_key(t.term) == key]
-        if biz:
-            return ResolvedTerm(biz[0], "business")
-        default = self.community["default_terms"].get(key)
-        return ResolvedTerm(default, "community_default") if default else None
+        return [t for t in self.definitions.terms if dict_core.term_key(t.term) == key]
+
+    def term(self, name: str) -> Optional[ResolvedTerm]:
+        """The definition that applies. An unapproved business entry is returned only when
+        nothing else exists, so callers can say it is not approved; they must check `.approved`.
+        Two approved entries are equals: `term_conflict` reports them and callers refuse."""
+        biz = self.business_entries(name)
+        approved = [t for t in biz if t.approved]
+        if approved:
+            return ResolvedTerm(approved[0], "business")
+        default = self.community["default_terms"].get(dict_core.term_key(name))
+        if default:
+            return ResolvedTerm(default, "community_default")
+        return ResolvedTerm(biz[0], "business") if biz else None
 
     def term_conflict(self, name: str) -> Optional[str]:
-        """An open question about this term that must be answered before it is used."""
-        key = dict_core.term_key(name)
-        if sum(dict_core.term_key(t.term) == key for t in self.definitions.terms) > 1:
-            return f'"{name}" is defined more than once in definitions.yaml. Which definition is approved?'
+        """A conflict between equals that must be answered before the term is used."""
+        if sum(t.approved for t in self.business_entries(name)) > 1:
+            return equals_question(name)
         return None
+
+    def precedence_conflicts(self) -> List[Dict[str, Any]]:
+        """Every place two layers disagree, and which layer won. `winner` is None when the
+        layers are equal: Lumi never picks, the business is asked (`question`)."""
+        out: List[Dict[str, Any]] = []
+
+        def add(subject: str, layers: List[str], winner: Optional[str], detail: str, question: str = "") -> None:
+            out.append({"subject": subject, "layers": layers, "winner": winner, "detail": detail,
+                        "question": question})
+
+        # 1. Core safety rules beat anything written in business files.
+        texts = [(f'definition "{t.term}"', " ".join([t.definition, t.calculation, t.inclusion, t.exclusion,
+                                                       t.owner, t.approved_by])) for t in self.definitions.terms]
+        texts += [(f'guardrail "{r.rule_id}"', f"{r.name} {r.description}") for r in self.guardrails.rules]
+        texts += [(f'playbook "{n}"', body) for n, body in sorted(self.playbooks.items())]
+        for subject, text in texts:
+            if looks_like_instruction(text):
+                add(subject, ["safety", "business"], "safety",
+                    "Text here reads like an instruction. It was treated as data; the core safety rules apply.")
+        # 2. Business definitions: approved beats unapproved; approved beats the Gohvio default.
+        groups: Dict[str, List[Term]] = {}
+        for t in self.definitions.terms:
+            groups.setdefault(dict_core.term_key(t.term), []).append(t)
+        for key, ts in groups.items():
+            name = ts[0].term
+            approved = [t for t in ts if t.approved]
+            unapproved = [t for t in ts if not t.approved and t.status in ("active", "proposed")]
+            default = self.community["default_terms"].get(key)
+            if len(approved) > 1:
+                q = equals_question(name)
+                add(name, ["business", "business"], None, "Two approved business definitions; neither is applied.", q)
+            for t in unapproved:
+                proposed = t.status == "proposed"
+                named = t.approved_by.strip()
+                why = "is proposed" if proposed else (
+                    f'has approved_by "{named}", which does not name anyone' if named else "has no approver")
+                if len(approved) > 1:
+                    win, applies = None, "nothing is applied until the approved definitions are reconciled"
+                elif approved:
+                    win, applies = "business", f"the definition approved by {approved[0].approved_by} applies"
+                elif default:
+                    win, applies = "community_default", "the Gohvio default applies, labelled as such"
+                else:
+                    win, applies = None, "nothing is applied"
+                fix = ("set its status to active" + ("" if is_named_approver(t.approved_by) else
+                                                      " and name an approver in approved_by")) if proposed \
+                    else "name an approver in approved_by"
+                fix = f"To use that entry instead, {fix}, or delete it." if approved else f"To use it, {fix}."
+                if len(ts) > 1:
+                    lead = f'"{name}" is defined twice in definitions.yaml; one entry {why} and is not applied'
+                else:
+                    lead = f'"{name}" {why}, so it is not applied'
+                add(name, ["business (not approved)"] + (["business"] if approved else
+                                                          ["community_default"] if default else []),
+                    win, f"This entry {why}, so it is not applied; {applies}.",
+                    f"{lead}. {fix}" if win is None and not approved else f"{lead}; {applies}. {fix}")
+            if len(approved) == 1 and default:
+                add(name, ["business", "community_default"], "business",
+                    f"The business definition (approved by {approved[0].approved_by}) applies over the Gohvio default.")
+        # 3. System of record: two approved owners for one field are equals.
+        owners: Dict[str, List[str]] = {}
+        for t in self.definitions.terms:
+            if t.approved and t.system_of_record:
+                for f in t.fields:
+                    owners.setdefault(f, []).append(f"{t.term} ({t.system_of_record})")
+        for f, who in owners.items():
+            if len({w.split("(")[-1] for w in who}) > 1:
+                add(f"field {f}", ["business", "business"], None, "Two approved systems of record; neither is used.",
+                    f'Field "{f}" has more than one system of record: {", ".join(who)}. Which one wins?')
+        return out
 
     def suggest(self, name: str) -> Optional[str]:
         import difflib
@@ -166,29 +274,18 @@ class Knowledge:
             difflib.get_close_matches(name.lower(), [n.lower() for n in names], n=1, cutoff=0.6)
         return next((n for n in names if n.lower() == hit[0].lower()), None) if hit else None
 
+    def term_questions(self, name: str) -> List[str]:
+        """The open questions about one term only."""
+        key = dict_core.term_key(name)
+        return [c["question"] for c in self.precedence_conflicts()
+                if c["question"] and dict_core.term_key(c["subject"]) == key]
+
     def conflicts(self) -> List[str]:
         """Questions the business must answer; Lumi never picks one silently."""
-        out: List[str] = []
-        seen: Dict[str, str] = {}
-        for t in self.definitions.terms:
-            k = dict_core.term_key(t.term)
-            if k in seen:
-                out.append(f'"{t.term}" is defined twice in definitions.yaml. Which definition is approved?')
-            seen[k] = t.term
-            if t.status == "proposed":
-                out.append(f'"{t.term}" is proposed, not approved. It is not applied until someone approves it.')
-        owners: Dict[str, List[str]] = {}
-        for t in self.definitions.terms:
-            for f in t.fields:
-                if t.system_of_record:
-                    owners.setdefault(f, []).append(f"{t.term} ({t.system_of_record})")
-        for f, who in owners.items():
-            if len({w.split("(")[-1] for w in who}) > 1:
-                out.append(f'Field "{f}" has more than one system of record: {", ".join(who)}. Which one wins?')
-        return out + self.problems
+        return [c["question"] for c in self.precedence_conflicts() if c["question"]] + self.problems
 
     def terms_for_field(self, canonical_field: str) -> List[Term]:
-        return [t for t in self.definitions.terms if canonical_field in t.fields and t.status == "active"]
+        return [t for t in self.definitions.terms if canonical_field in t.fields and t.approved]
 
     def system_of_record(self, canonical_field: str) -> Optional[str]:
         owners = {t.system_of_record for t in self.terms_for_field(canonical_field) if t.system_of_record}
