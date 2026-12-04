@@ -21,6 +21,7 @@ used only where the business has none, always labelled as such.
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -102,14 +103,20 @@ class Term(_Strict):
 
 # Values that fill the approved_by slot without naming anyone.
 APPROVER_PLACEHOLDERS = {"tbd", "tba", "tbc", "none", "n/a", "na", "null", "nil", "pending", "unknown",
-                         "todo", "to do", "no", "nobody", "not approved", "unapproved", "?"}
+                         "todo", "to do", "no", "nobody", "not approved", "unapproved", "?", "t.b.d", "t.b.a",
+                         "awaiting", "awaiting approval", "none yet", "not yet"}
 
 
 def is_named_approver(value: str) -> bool:
     """A real name or role: has a letter or digit, is not a placeholder, is not an instruction."""
-    v = " ".join(value.split()).strip(" .-_")
+    v = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")  # invisible formatting characters
+    v = " ".join(v.split()).strip(" .-_")
     return (any(ch.isalnum() for ch in v) and v.lower() not in APPROVER_PLACEHOLDERS
             and not looks_like_instruction(v))
+
+
+def equals_question(name: str) -> str:
+    return f'"{name}" is defined more than once in definitions.yaml, each with an approver. Which definition applies?'
 
 
 class Definitions(_Strict):
@@ -187,7 +194,7 @@ class Knowledge:
     def term_conflict(self, name: str) -> Optional[str]:
         """A conflict between equals that must be answered before the term is used."""
         if sum(t.approved for t in self.business_entries(name)) > 1:
-            return f'"{name}" is defined more than once in definitions.yaml, each with an approver. Which definition applies?'
+            return equals_question(name)
         return None
 
     def precedence_conflicts(self) -> List[Dict[str, Any]]:
@@ -218,24 +225,31 @@ class Knowledge:
             unapproved = [t for t in ts if not t.approved and t.status in ("active", "proposed")]
             default = self.community["default_terms"].get(key)
             if len(approved) > 1:
-                q = f'"{name}" is defined twice in definitions.yaml, each with an approver. Which definition applies?'
+                q = equals_question(name)
                 add(name, ["business", "business"], None, "Two approved business definitions; neither is applied.", q)
             for t in unapproved:
-                why = "is proposed" if t.status == "proposed" else "has no approver (approved_by is empty)"
+                proposed = t.status == "proposed"
+                why = "is proposed" if proposed else "has no named approver"
                 if len(approved) > 1:
                     win, applies = None, "nothing is applied until the approved definitions are reconciled"
                 elif approved:
-                    win, applies = "business", f"the approved one (by {approved[0].approved_by}) applies"
+                    win, applies = "business", f"the definition approved by {approved[0].approved_by} applies"
                 elif default:
                     win, applies = "community_default", "the Gohvio default applies, labelled as such"
                 else:
                     win, applies = None, "nothing is applied"
-                dup = "is defined twice in definitions.yaml; one entry" if len(ts) > 1 else "in definitions.yaml"
+                fix = ("set its status to active" + ("" if is_named_approver(t.approved_by) else
+                                                      " and name an approver in approved_by")) if proposed \
+                    else "name an approver in approved_by"
+                fix = f"To use that entry instead, {fix}, or delete it." if approved else f"To use it, {fix}."
+                if len(ts) > 1:
+                    lead = f'"{name}" is defined twice in definitions.yaml; one entry {why} and is not applied'
+                else:
+                    lead = f'"{name}" {why}, so it is not applied'
                 add(name, ["business (not approved)"] + (["business"] if approved else
                                                           ["community_default"] if default else []),
-                    win, f'This entry {why}, so it is not applied; {applies}.',
-                    f'"{name}" {dup} {why}, so {applies}. '
-                    f'It is not applied until someone is named in approved_by.')
+                    win, f"This entry {why}, so it is not applied; {applies}.",
+                    f"{lead}. {fix}" if win is None and not approved else f"{lead}; {applies}. {fix}")
             if len(approved) == 1 and default:
                 add(name, ["business", "community_default"], "business",
                     f"The business definition (approved by {approved[0].approved_by}) applies over the Gohvio default.")
@@ -257,6 +271,12 @@ class Knowledge:
         hit = difflib.get_close_matches(name, names, n=1, cutoff=0.6) or \
             difflib.get_close_matches(name.lower(), [n.lower() for n in names], n=1, cutoff=0.6)
         return next((n for n in names if n.lower() == hit[0].lower()), None) if hit else None
+
+    def term_questions(self, name: str) -> List[str]:
+        """The open questions about one term only."""
+        key = dict_core.term_key(name)
+        return [c["question"] for c in self.precedence_conflicts()
+                if c["question"] and dict_core.term_key(c["subject"]) == key]
 
     def conflicts(self) -> List[str]:
         """Questions the business must answer; Lumi never picks one silently."""

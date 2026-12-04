@@ -46,6 +46,8 @@ def draft(wf: WorkflowInput, kn: Knowledge, connected: List[Dict[str, Any]]) -> 
             fail("CONFLICT", conflict)
         else:
             defs.append(f"{r.term.term} v{r.term.version}")
+            for q in kn.term_questions(name):  # e.g. a losing unapproved rival: flagged, not blocking
+                checks.append(Finding(id=f"v_NOTE_{len(checks)}", kind="validation", title=q, cause="CONFLICT_NOTE"))
             if wf.kind == "metric_reconciliation" and r.term.compute is None:
                 fail("NO_COMPUTE", f'"{name}" has no compute block, so code cannot calculate it.')
     if wf.kind == "metric_reconciliation" and not wf.terms:

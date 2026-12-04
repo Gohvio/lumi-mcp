@@ -125,6 +125,8 @@ class LumiEngine:
                 continue
             seen.add(key)
             r = self.kn.term(n)
+            if r and r.layer == "business" and not r.term.approved:  # not approved: not applied
+                continue
             if r and not (business_only and r.layer != "business"):
                 out.append(DefinitionApplied(term=r.term.term, version=r.term.version, status=r.term.status,
                                              approved=r.layer == "business" and r.term.approved, layer=r.layer))
@@ -253,7 +255,7 @@ class LumiEngine:
             if (r is None or r.layer != "business") and kn.business_entries(term):
                 return self._base("reconcile_metrics", "needs_clarification",
                                   f'"{term}" has no approved definition in this business; nothing was calculated.',
-                                  questions=kn.conflicts() or [f'Name the approver of "{term}" (approved_by).'])
+                                  questions=[f'Name the approver of "{term}" in approved_by to calculate it.'])
             if r is None or r.layer != "business":
                 s = kn.suggest(term)
                 return self._base("reconcile_metrics", "needs_clarification",
@@ -266,7 +268,8 @@ class LumiEngine:
                 why = "has conflicting definitions" if conflict else \
                     "is not approved (no approver)" if not t.approved else "has no compute block"
                 return self._base("reconcile_metrics", "needs_clarification", f'"{t.term}" {why}; nothing was calculated.',
-                                  questions=[conflict or f'Approve "{t.term}" and give it a compute block (object, '
+                                  questions=[conflict or (f'Name the approver of "{t.term}" in approved_by to calculate it.'
+                                                          if not t.approved else '') or f'Give "{t.term}" a compute block (object, '
                                              "aggregate, measure, filters, date_field)."])
             if any(s.object != t.compute.object for s in sources):
                 raise ConnectorError("INVALID_INPUT", f'"{t.term}" is computed on {t.compute.object} records.',
@@ -289,7 +292,7 @@ class LumiEngine:
                 summary += f". Gap {gap:+,.2f} ({calcs[1].source} minus {calcs[0].source})."
             q = [n for n in notes if "currenc" in n]
             return self._base("reconcile_metrics", "needs_clarification" if q else "partial" if notes else "ok",
-                              f"{t.term} ({metrics.describe(t.compute)}): {summary}", questions=q,
+                              f"{t.term} ({metrics.describe(t.compute)}): {summary}", questions=q + kn.term_questions(t.term),
                               untrusted_content=[f for x in tables for f in scan_untrusted(x.frame, x.name)],
                               sources=[self._used(x) for x in tables], period=period,
                               definitions_applied=self._applied([term], business_only=True), calculations=calcs,
