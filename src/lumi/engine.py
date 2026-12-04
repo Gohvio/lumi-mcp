@@ -464,8 +464,9 @@ class LumiEngine:
     def draft_workflow(self, wf: WorkflowInput) -> Result:
         def go() -> Result:
             spec, checks = workflows.draft(wf, self.kn, self.inst.connected())
-            return self._base("draft_workflow", "needs_clarification" if checks else "ok",
-                              f"Draft workflow '{spec.name}': {len(checks)} issue(s) to resolve. "
+            blocking = [c for c in checks if c.cause != "CONFLICT_NOTE"]  # notes are shown, never block
+            return self._base("draft_workflow", "needs_clarification" if blocking else "ok",
+                              f"Draft workflow '{spec.name}': {len(blocking)} issue(s) to resolve. "
                               "Draft only; not scheduled or activated.",
                               findings=checks, questions=[c.title for c in checks],
                               definitions_applied=self._applied(list(wf.terms)), data={"workflow": spec.model_dump()},

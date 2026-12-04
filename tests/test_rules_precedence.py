@@ -243,3 +243,12 @@ def test_a_v01_install_without_approvers_gets_one_question_per_term(home, deals)
     _edit_terms(home, lambda ts: _term(ts, "ARR").pop("approved_by"))
     r = _engine(home).reconcile_metrics("ARR", list(deals), YEAR)
     assert r.calculations == [] and r.questions == ['Name the approver of "ARR" in approved_by to calculate it.']
+
+
+def test_a_proposed_revision_is_noted_but_does_not_block_the_workflow(home):
+    _edit_terms(home, lambda ts: ts.append({"term": "ARR", "status": "proposed", "version": 3}))
+    wf = _engine(home).draft_workflow(WorkflowInput(
+        name="Weekly ARR check", objective="Keep ARR equal across systems", kind="metric_reconciliation",
+        terms=["ARR"], sources=[SourceRef(system="file", object="deal", path="x.csv")]))
+    assert wf.status == "ok" and "0 issue(s)" in wf.summary
+    assert any("proposed" in q and "approved by CFO applies" in q for q in wf.questions)
