@@ -1,8 +1,8 @@
 """Find and explain discrepancies between two sources.
 
 The comparison itself is Gohvio's `cross_file.compare_pair`, unchanged. This
-module only (1) asks it for every disagreement (`sample_rows=MAX_DISCREPANCIES`)
-instead of the default 20-row sample,
+module only (1) asks it for up to MAX_DISCREPANCIES disagreements per field
+(`sample_rows`) instead of the default 20-row sample,
 (2) gives each disagreement a stable ID, and (3) classifies its likely cause
 in code. No model is called here.
 """
