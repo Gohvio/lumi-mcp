@@ -88,7 +88,7 @@ class Term(_Strict):
     mappings: List[Mapping] = []
     status: Literal["active", "proposed", "not_applicable", "removed"] = "active"
     version: int = Field(1, ge=1)
-    approved_by: str = ""
+    approved_by: str = Field("", max_length=80)
     effective_date: str = ""
     fields: List[str] = Field(default_factory=list, description="canonical columns this term governs")
     system_of_record: Optional[str] = Field(None, max_length=40)
@@ -97,7 +97,19 @@ class Term(_Strict):
     @property
     def approved(self) -> bool:
         """Approved means someone is named as approver. Status alone is not enough."""
-        return self.status == "active" and bool(self.approved_by.strip())
+        return self.status == "active" and is_named_approver(self.approved_by)
+
+
+# Values that fill the approved_by slot without naming anyone.
+APPROVER_PLACEHOLDERS = {"tbd", "tba", "tbc", "none", "n/a", "na", "null", "nil", "pending", "unknown",
+                         "todo", "to do", "no", "nobody", "not approved", "unapproved", "?"}
+
+
+def is_named_approver(value: str) -> bool:
+    """A real name or role: has a letter or digit, is not a placeholder, is not an instruction."""
+    v = " ".join(value.split()).strip(" .-_")
+    return (any(ch.isalnum() for ch in v) and v.lower() not in APPROVER_PLACEHOLDERS
+            and not looks_like_instruction(v))
 
 
 class Definitions(_Strict):
@@ -210,7 +222,9 @@ class Knowledge:
                 add(name, ["business", "business"], None, "Two approved business definitions; neither is applied.", q)
             for t in unapproved:
                 why = "is proposed" if t.status == "proposed" else "has no approver (approved_by is empty)"
-                if approved:
+                if len(approved) > 1:
+                    win, applies = None, "nothing is applied until the approved definitions are reconciled"
+                elif approved:
                     win, applies = "business", f"the approved one (by {approved[0].approved_by}) applies"
                 elif default:
                     win, applies = "community_default", "the Gohvio default applies, labelled as such"

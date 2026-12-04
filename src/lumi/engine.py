@@ -118,8 +118,12 @@ class LumiEngine:
                           pulled_at=t.pulled_at, notes=list(t.notes))
 
     def _applied(self, names: List[str], business_only: bool = False) -> List[DefinitionApplied]:
-        out = []
+        out, seen = [], set()
         for n in names:
+            key = dict_core.term_key(n)
+            if key in seen or self.kn.term_conflict(n):  # equals: nothing is applied, so nothing is listed
+                continue
+            seen.add(key)
             r = self.kn.term(n)
             if r and not (business_only and r.layer != "business"):
                 out.append(DefinitionApplied(term=r.term.term, version=r.term.version, status=r.term.status,
@@ -179,11 +183,14 @@ class LumiEngine:
                                       f'"{term}" is not defined by this business or the community defaults.',
                                       questions=[f'Did you mean "{s}"?' if s else
                                                  f'How does your business define "{term}"? Add it to definitions.yaml.'])
-                entries = [{"layer": r.layer, **r.term.model_dump(exclude_defaults=True)}]
+                shown = [t for t in kn.business_entries(term) if t.approved] if kn.term_conflict(term) else [r.term]
+                entries = [{"layer": r.layer, "approved": r.layer == "business" and t.approved,
+                            **t.model_dump(exclude_defaults=True)} for t in shown]
             else:
-                biz = {dict_core.term_key(t.term) for t in kn.definitions.terms}
-                entries = [{"layer": "business", **t.model_dump(exclude_defaults=True)} for t in kn.definitions.terms]
-                entries += [{"layer": "community_default", **t.model_dump(exclude_defaults=True)}
+                biz = {dict_core.term_key(t.term) for t in kn.definitions.terms if t.approved}
+                entries = [{"layer": "business", "approved": t.approved, **t.model_dump(exclude_defaults=True)}
+                           for t in kn.definitions.terms]
+                entries += [{"layer": "community_default", "approved": False, **t.model_dump(exclude_defaults=True)}
                             for k, t in sorted(kn.community["default_terms"].items()) if k not in biz]
             return self._base("get_data_dictionary", "ok", f"{len(entries)} term(s).",
                               definitions_applied=self._applied([e["term"] for e in entries]),

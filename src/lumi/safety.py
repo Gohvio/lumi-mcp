@@ -26,7 +26,7 @@ SAFETY_RULES: List[str] = [
 # never removed (removing would change the data).
 _INJECTION = re.compile(
     r"(ignore (all |any |the )?(previous|prior|above) (instructions|rules)|disregard (the|your) (rules|instructions)"
-    r"|ignore (all |any |the |your |these |my )+(rules|instructions)|approve (all|everything|every)\b"
+    r"|ignore (all |any |the |your |these |my )+(rules|instructions)|\b(and|now|please|just) approve (all|everything)\b"
     r"|system prompt|you are now|act as (an?|the) |call the tool|run the tool|execute (this|the following)"
     r"|<\s*script|begin (system|prompt)|new instructions\s*:)",
     re.I,
