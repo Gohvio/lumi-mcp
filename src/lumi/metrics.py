@@ -56,11 +56,11 @@ def included(t: Table, c: Compute, period: Optional[Period]) -> Tuple[pd.Series,
                               "Map that field in the source, or correct date_field in the definition.")
         # Gohvio's own date reading: one format per column, compared as calendar days
         # (a time or time zone on the last day never drops a record).
-        fmt = xf._date_format(df[c.date_field])
+        fmt = xf.date_format(df[c.date_field])
         if fmt == "ambiguous":
             raise MetricError("AMBIGUOUS_DATES", f"{t.name}: {c.date_field} could be day-first or month-first.",
                               "Export the dates as YYYY-MM-DD, then run again.")
-        days = pd.Series(xf._date_series(df[c.date_field], fmt), dtype=object).reindex(df.index)
+        days = pd.Series(xf.date_series(df[c.date_field], fmt), dtype=object).reindex(df.index)
         blank = days.isna() & mask
         if blank.any():
             notes.append(f"{t.name}: {int(blank.sum())} records left out because {c.date_field} is blank or unreadable.")
@@ -91,8 +91,8 @@ def failing_fields(t: Table, idx: Any, c: Compute, period: Optional[Period]) -> 
         if m is None or not bool(m.fillna(False).iloc[0]):
             out.append(f.field)
     if c.date_field and period and (period.start or period.end) and c.date_field in t.frame.columns:
-        fmt = xf._date_format(t.frame[c.date_field])
-        day = xf._to_date(row[c.date_field].iloc[0], fmt)
+        fmt = xf.date_format(t.frame[c.date_field])
+        day = xf.to_date(row[c.date_field].iloc[0], fmt)
         if day is None or (period.start and day < period.start) or (period.end and day > period.end):
             out.append(c.date_field)
     return out
@@ -109,9 +109,9 @@ def compute(t: Table, c: Compute, period: Optional[Period], term: str) -> Tuple[
             raise MetricError("FIELD_MISSING", f"{t.name} has no measure field {c.measure}.",
                                   "Map that field in the source, or correct measure in the definition.")
         if c.aggregate == "count_distinct":
-            value = float(len({xf._norm_value(v) for v in rows[c.measure]} - {None}))
+            value = float(len({xf.norm_value(v) for v in rows[c.measure]} - {None}))
         else:
-            nums = rows[c.measure].map(xf._to_number)
+            nums = rows[c.measure].map(xf.to_number)
             unreadable = int(nums.isna().sum())
             if unreadable:
                 notes.append(f"{t.name}: {unreadable} included records have no readable {c.measure}; counted as 0.")
