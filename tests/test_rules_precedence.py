@@ -87,7 +87,9 @@ def test_an_overlong_approver_is_refused_at_load(home):
 
 def test_approved_by_tbd_does_not_calculate(home, deals):
     _edit_terms(home, lambda ts: _term(ts, "Qualified pipeline").update(approved_by="TBD"))
-    assert _engine(home).reconcile_metrics("Qualified pipeline", list(deals), YEAR).calculations == []
+    e = _engine(home)
+    assert e.reconcile_metrics("Qualified pipeline", list(deals), YEAR).calculations == []
+    assert any('approved_by "TBD", which does not name anyone' in q for q in e.kn.term_questions("Qualified pipeline"))
 
 
 # ---- (b) precedence: safety > approved business > Gohvio default ----

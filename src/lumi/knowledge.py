@@ -229,7 +229,9 @@ class Knowledge:
                 add(name, ["business", "business"], None, "Two approved business definitions; neither is applied.", q)
             for t in unapproved:
                 proposed = t.status == "proposed"
-                why = "is proposed" if proposed else "has no named approver"
+                named = t.approved_by.strip()
+                why = "is proposed" if proposed else (
+                    f'has approved_by "{named}", which does not name anyone' if named else "has no approver")
                 if len(approved) > 1:
                     win, applies = None, "nothing is applied until the approved definitions are reconciled"
                 elif approved:
