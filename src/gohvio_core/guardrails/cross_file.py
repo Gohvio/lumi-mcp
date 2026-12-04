@@ -32,10 +32,39 @@ the dollars and the rows, never a tier.
 
 The first file is the baseline. Every added file is compared to it. The tabs
 of one workbook are not files and are never compared with each other.
+
+PUBLIC API (v117.03)
+--------------------
+Other code, including the open-source lumi-mcp server that mirrors this file,
+calls only these names. Names that start with an underscore are internal and
+may change without notice.
+
+  compare_pair(name_a, a, name_b, b, sample_rows=SAMPLE_ROWS)
+  reconcile(baseline, others, sample_rows=SAMPLE_ROWS)
+  story_facts(recon, per_file)
+  pick_key(a, b)
+  norm_header(col)          header -> 'deal_stage'
+  norm_value(v)             cell -> trimmed, case-folded text, or None
+  to_number(v)              cell -> float, or None
+  key_values(series)        column -> its non-blank normalised keys, in order
+  index_by_key(df, col)     -> ({key: first index label}, repeated rows)
+  sheet_row(df, idx)        index label -> spreadsheet row number, or None
+  date_format(series)       column -> "iso" | "dmy" | "mdy" | "ambiguous"
+  to_date(v, fmt)           cell -> "YYYY-MM-DD", or None
+  date_series(series, fmt)  column -> {index label: "YYYY-MM-DD" or None}
+
+  Constants: SAMPLE_ROWS, MAX_SAMPLE_ROWS, MAX_FILES, KEY_MIN_UNIQUE,
+  KEY_MIN_OVERLAP, MONEY_TOLERANCE, MAX_CELL_PAIRS.
+
+`sample_rows` is how many example rows each discrepancy lists. It changes the
+examples only: every count, total and dollar gap is computed over all rows,
+whatever it is set to. The default (SAMPLE_ROWS, 20) is what the app uses;
+it must be a whole number from 0 to MAX_SAMPLE_ROWS.
 """
 
 from __future__ import annotations
 
+import operator
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -48,6 +77,9 @@ from gohvio_core.guardrails import risk_score as _rs
 MAX_FILES = 5
 # How many example rows a discrepancy carries. The count is always the full count.
 SAMPLE_ROWS = 20
+# The most example rows a caller may ask for with sample_rows. A bound on the
+# size of the answer, not on what is counted (v117.03).
+MAX_SAMPLE_ROWS = 10_000
 # A key column must be at least this unique (non-blank values) in BOTH files.
 KEY_MIN_UNIQUE = 0.9
 # ...and at least this share of the smaller file's keys must appear in the
@@ -92,7 +124,7 @@ def norm_header(col: Any) -> str:
     return s.strip("_")
 
 
-def _norm_value(v: Any) -> Optional[str]:
+def norm_value(v: Any) -> Optional[str]:
     """A cell, compared as text: trimmed, case-folded, blanks are None."""
     if v is None:
         return None
@@ -110,7 +142,9 @@ def _norm_value(v: Any) -> Optional[str]:
     return s.casefold()
 
 
-def _to_number(v: Any) -> Optional[float]:
+def to_number(v: Any) -> Optional[float]:
+    """A cell as a number, or None. Commas, currency signs and spaces are
+    ignored ("$1,500" -> 1500.0); blanks and text are None, never 0."""
     if v is None:
         return None
     try:
@@ -130,7 +164,7 @@ def _to_number(v: Any) -> Optional[float]:
 _SLASH_DATE = re.compile(r"^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})")
 
 
-def _date_format(series: pd.Series) -> str:
+def date_format(series: pd.Series) -> str:
     """How one column writes its dates: "iso", "dmy", "mdy" or "ambiguous".
 
     Decided once per column, never per cell. Per cell, 01/02/2026 read as
@@ -139,7 +173,7 @@ def _date_format(series: pd.Series) -> str:
     """
     first_big = second_big = slash = False
     for v in series:
-        if _norm_value(v) is None or not isinstance(v, str):
+        if norm_value(v) is None or not isinstance(v, str):
             continue
         m = _SLASH_DATE.match(v)
         if not m:
@@ -156,9 +190,9 @@ def _date_format(series: pd.Series) -> str:
     return "ambiguous"
 
 
-def _to_date(v: Any, fmt: str = "iso") -> Optional[str]:
+def to_date(v: Any, fmt: str = "iso") -> Optional[str]:
     """ISO date (YYYY-MM-DD), or None when the cell is not a date."""
-    if _norm_value(v) is None:
+    if norm_value(v) is None:
         return None
     # dayfirst only for the slash-written cells: an ISO cell in a day-first
     # column is still year-month-day (Prof Xavier).
@@ -172,15 +206,15 @@ def _to_date(v: Any, fmt: str = "iso") -> Optional[str]:
     return ts.strftime("%Y-%m-%d")
 
 
-def _date_series(series: pd.Series, fmt: str) -> Dict[Any, Optional[str]]:
+def date_series(series: pd.Series, fmt: str) -> Dict[Any, Optional[str]]:
     """{index label: ISO date or None} for a whole column, parsed in two
     vectorised calls instead of one call per cell, which cost about 45x a
     text comparison and broke the work ceiling (Hulk). Slash-written cells
     follow the column's format; every other cell (ISO, a real datetime) is
-    parsed as it is. Same rule as _to_date, one column at a time."""
+    parsed as it is. Same rule as to_date, one column at a time."""
     vals = series.astype(object)
     is_slash = vals.map(lambda v: isinstance(v, str) and bool(_SLASH_DATE.match(v)))
-    blank = vals.map(lambda v: _norm_value(v) is None)
+    blank = vals.map(lambda v: norm_value(v) is None)
     out = pd.Series([None] * len(vals), index=vals.index, dtype=object)
     def _parse(sub: pd.Series, dayfirst: bool) -> None:
         try:
@@ -193,7 +227,7 @@ def _date_series(series: pd.Series, fmt: str) -> Dict[Any, Optional[str]]:
             # Cells with and without a timezone in one column come back as
             # objects, not datetimes. The per-cell parser handles them (Prof
             # Xavier). Never utc=True: that can move a calendar date by a day.
-            out[sub.index] = sub.map(lambda v: _to_date(v, fmt))
+            out[sub.index] = sub.map(lambda v: to_date(v, fmt))
     sl = vals[is_slash & ~blank]
     if len(sl):
         _parse(sl, fmt == "dmy")
@@ -233,8 +267,10 @@ def _find_column(df: pd.DataFrame, names: Sequence[str]) -> Optional[str]:
     return None
 
 
-def _keys(series: pd.Series) -> List[str]:
-    return [x for x in (_norm_value(v) for v in series) if x is not None]
+def key_values(series: pd.Series) -> List[str]:
+    """Every non-blank value of a key column, normalised by norm_value, in
+    row order. Repeats are kept, so callers can count them."""
+    return [x for x in (norm_value(v) for v in series) if x is not None]
 
 
 def pick_key(a: pd.DataFrame, b: pd.DataFrame) -> Optional[Dict[str, Any]]:
@@ -246,7 +282,7 @@ def pick_key(a: pd.DataFrame, b: pd.DataFrame) -> Optional[Dict[str, Any]]:
         ca, cb = _find_column(a, names), _find_column(b, names)
         if ca is None or cb is None:
             continue
-        ka, kb = _keys(a[ca]), _keys(b[cb])
+        ka, kb = key_values(a[ca]), key_values(b[cb])
         if not ka or not kb:
             continue
         ua, ub = len(set(ka)) / len(ka), len(set(kb)) / len(kb)
@@ -260,7 +296,10 @@ def pick_key(a: pd.DataFrame, b: pd.DataFrame) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _sheet_row(df: pd.DataFrame, idx: Any) -> Optional[int]:
+def sheet_row(df: pd.DataFrame, idx: Any) -> Optional[int]:
+    """The spreadsheet row a customer would see for index label `idx`, or
+    None when the frame cannot vouch for its row numbers (see
+    risk_score.sheet_offset_for): a wrong row number is worse than none."""
     off = _rs.sheet_offset_for(df)
     if off is None:
         return None
@@ -270,14 +309,14 @@ def _sheet_row(df: pd.DataFrame, idx: Any) -> Optional[int]:
         return None
 
 
-def _index_by_key(df: pd.DataFrame, col: str) -> Tuple[Dict[str, Any], int]:
+def index_by_key(df: pd.DataFrame, col: str) -> Tuple[Dict[str, Any], int]:
     """({normalised key: first index label}, rows that repeat a key).
     A repeated key's later rows are not compared; how many there are is
     returned so the screen can say so."""
     out: Dict[str, Any] = {}
     repeats = 0
     for idx, v in df[col].items():
-        k = _norm_value(v)
+        k = norm_value(v)
         if k is None:
             continue
         if k in out:
@@ -292,7 +331,7 @@ def _money_on(df: pd.DataFrame, money_col: Optional[str], idxs: Sequence[Any]) -
         return None
     total, seen = 0.0, False
     for i in idxs:
-        n = _to_number(df.at[i, money_col])
+        n = to_number(df.at[i, money_col])
         if n is not None:
             total += n
             seen = True
@@ -300,15 +339,36 @@ def _money_on(df: pd.DataFrame, money_col: Optional[str], idxs: Sequence[Any]) -
 
 
 def _display(v: Any) -> Optional[str]:
-    if _norm_value(v) is None:
+    if norm_value(v) is None:
         return None
     t = str(v).strip()
     # pandas reads a column with a blank in it as floats: 90000.0 is 90000.
     return t.split(".")[0] if re.fullmatch(r"-?\d+\.0+", t) else t
 
 
-def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> Dict[str, Any]:
-    """Every disagreement between file A (the baseline) and file B."""
+def _check_sample_rows(sample_rows: Any) -> int:
+    """sample_rows must be a whole number from 0 to MAX_SAMPLE_ROWS. Anything
+    else is refused, never clamped, so a caller never gets fewer examples
+    than it asked for without being told."""
+    # operator.index takes int and numpy integers, refuses floats and text.
+    if isinstance(sample_rows, bool):
+        raise TypeError("sample_rows must be a whole number, not bool")
+    try:
+        sample_rows = operator.index(sample_rows)
+    except TypeError:
+        raise TypeError(f"sample_rows must be a whole number, not {type(sample_rows).__name__}") from None
+    if not 0 <= sample_rows <= MAX_SAMPLE_ROWS:
+        raise ValueError(f"sample_rows must be from 0 to {MAX_SAMPLE_ROWS:,}, not {sample_rows:,}")
+    return sample_rows
+
+
+def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame,
+                 sample_rows: int = SAMPLE_ROWS) -> Dict[str, Any]:
+    """Every disagreement between file A (the baseline) and file B.
+
+    Each "sample" list holds at most `sample_rows` examples; the counts and
+    dollar figures beside it always cover every row."""
+    sample_rows = _check_sample_rows(sample_rows)
     key = pick_key(a, b)
     out: Dict[str, Any] = {"file_a": name_a, "file_b": name_b,
                            "rows_a": int(len(a)), "rows_b": int(len(b)),
@@ -324,7 +384,7 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
         return out
 
     ka, kb = key["column_a"], key["column_b"]
-    (ia, ra), (ib, rb) = _index_by_key(a, ka), _index_by_key(b, kb)
+    (ia, ra), (ib, rb) = index_by_key(a, ka), index_by_key(b, kb)
     out["repeats_a"], out["repeats_b"] = ra, rb
     money_a = (_rs.find_money_columns(a) or [None])[0]
     money_b = (_rs.find_money_columns(b) or [None])[0]
@@ -339,8 +399,8 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
             "dollars": dollars,
             "dollars_display": _rs.format_money(dollars) if dollars is not None else None,
             "money_field": str(money_col) if money_col else None,
-            "sample": [{"key": str(src.at[i, src_key]), "row": _sheet_row(src, i)}
-                       for i in idxs[:SAMPLE_ROWS]],
+            "sample": [{"key": str(src.at[i, src_key]), "row": sheet_row(src, i)}
+                       for i in idxs[:sample_rows]],
         }
 
     out["only_in_a"] = _only(name_a, a, ka, ia, ib, money_a)
@@ -369,20 +429,20 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
         is_date = (lab == "Close date") or ("date" in norm_header(col_a)
                                             and "date" in norm_header(col_b))
         if is_date:
-            fmt_a, fmt_b = _date_format(a[col_a]), _date_format(b[col_b])
+            fmt_a, fmt_b = date_format(a[col_a]), date_format(b[col_b])
             if "ambiguous" in (fmt_a, fmt_b):
                 out["fields_skipped"].append({"field": lab, "reason": (
                     "its dates could be day-first or month-first, so they were not "
                     "compared")})
                 continue
-            dates_a, dates_b = _date_series(a[col_a], fmt_a), _date_series(b[col_b], fmt_b)
+            dates_a, dates_b = date_series(a[col_a], fmt_a), date_series(b[col_b], fmt_b)
         compared = 0
         diffs: List[Tuple[str, Any, Any]] = []
         gap = 0.0
         for k in matched_keys:
             va, vb = a.at[ia[k], col_a], b.at[ib[k], col_b]
             if is_money:
-                na, nb = _to_number(va), _to_number(vb)
+                na, nb = to_number(va), to_number(vb)
                 if na is None and nb is None:
                     continue
                 compared += 1
@@ -397,7 +457,7 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
                 if da != db:
                     diffs.append((k, va, vb))
             else:
-                sa, sb = _norm_value(va), _norm_value(vb)
+                sa, sb = norm_value(va), norm_value(vb)
                 if sa is None and sb is None:
                     continue
                 compared += 1
@@ -415,8 +475,8 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
             "dollar_gap_display": _rs.format_money(gap) if is_money else None,
             "sample": [{"key": str(a.at[ia[k], ka]),
                         "value_a": _display(va), "value_b": _display(vb),
-                        "row_a": _sheet_row(a, ia[k]), "row_b": _sheet_row(b, ib[k])}
-                       for k, va, vb in diffs[:SAMPLE_ROWS]],
+                        "row_a": sheet_row(a, ia[k]), "row_b": sheet_row(b, ib[k])}
+                       for k, va, vb in diffs[:sample_rows]],
         })
     # Money first, then the most records. Never by name.
     out["field_mismatches"].sort(key=lambda m: (-(m["dollar_gap"] or 0), -m["records"], m["field"]))
@@ -424,10 +484,13 @@ def compare_pair(name_a: str, a: pd.DataFrame, name_b: str, b: pd.DataFrame) -> 
 
 
 def reconcile(baseline: Tuple[str, pd.DataFrame],
-              others: Sequence[Tuple[str, pd.DataFrame]]) -> Dict[str, Any]:
-    """Compare each of `others` to the baseline. Same files, same answer."""
+              others: Sequence[Tuple[str, pd.DataFrame]],
+              sample_rows: int = SAMPLE_ROWS) -> Dict[str, Any]:
+    """Compare each of `others` to the baseline. Same files, same answer.
+    `sample_rows` is passed to every compare_pair."""
     base_name, base = baseline
-    pairs = [compare_pair(base_name, base, n, d) for n, d in others]
+    sample_rows = _check_sample_rows(sample_rows)
+    pairs = [compare_pair(base_name, base, n, d, sample_rows) for n, d in others]
     return {"baseline": base_name, "pairs": pairs}
 
 

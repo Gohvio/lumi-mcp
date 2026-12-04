@@ -186,12 +186,16 @@ def load() -> Dict[str, Any]:
 
 
 def fingerprint() -> str:
-    """Changes whenever the knowledge file does, for caches built on it."""
+    """Changes whenever the knowledge file or the common-sense library does
+    (v117.00), for caches built on them."""
     import hashlib
-    try:
-        return hashlib.sha256(KNOWLEDGE_FILE.read_bytes()).hexdigest()[:16]
-    except OSError:
-        return ""
+    h = hashlib.sha256()
+    for f in (KNOWLEDGE_FILE, KNOWLEDGE_FILE.parent / "common_sense_library.yaml"):
+        try:
+            h.update(f.read_bytes())
+        except OSError:
+            return ""
+    return h.hexdigest()[:16]
 
 
 def usable(e: Dict[str, Any]) -> bool:

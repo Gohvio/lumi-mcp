@@ -293,7 +293,7 @@ class LumiEngine:
         key = c.pair.get("key")
         if not key:
             return [], [], ["No shared key between the sources, so the gap is not explained record by record."]
-        norm = disc.xf._norm_value
+        norm = disc.xf.norm_value
         inc_a = {norm(v) for v in subs[0].frame[key["column_a"]]} - {None}
         inc_b = {norm(v) for v in subs[1].frame[key["column_b"]]} - {None}
         measure = t.compute.measure

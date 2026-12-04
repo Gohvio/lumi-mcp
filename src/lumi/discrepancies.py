@@ -1,7 +1,8 @@
 """Find and explain discrepancies between two sources.
 
 The comparison itself is Gohvio's `cross_file.compare_pair`, unchanged. This
-module only (1) asks it for every disagreement instead of a 20-row sample,
+module only (1) asks it for every disagreement (`sample_rows=MAX_DISCREPANCIES`)
+instead of the default 20-row sample,
 (2) gives each disagreement a stable ID, and (3) classifies its likely cause
 in code. No model is called here.
 """
@@ -9,12 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-import threading
 from collections import Counter
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
@@ -24,7 +23,8 @@ from gohvio_connectors.base import ConnectorError, Table
 from .contracts import Finding, RecordRef, RootCause, SourceRef
 from .knowledge import Knowledge
 
-MAX_DISCREPANCIES = 10_000
+# Every disagreement, up to the engine's own ceiling, so the two never drift.
+MAX_DISCREPANCIES = xf.MAX_SAMPLE_ROWS
 RESULT_CAP = 200
 STALE_DAYS = 1
 
@@ -37,27 +37,11 @@ CAUSE_MEANING = {
     "genuine_conflict": "The values disagree and no simpler cause explains it.",
 }
 
-_SAMPLE_LOCK = threading.Lock()
-
-
-@contextmanager
-def _every_row() -> Iterator[None]:
-    """compare_pair lists at most SAMPLE_ROWS examples. Raise the limit for this
-    call only (it reads the module constant at call time), then restore it."""
-    with _SAMPLE_LOCK:
-        old = xf.SAMPLE_ROWS
-        xf.SAMPLE_ROWS = MAX_DISCREPANCIES
-        try:
-            yield
-        finally:
-            xf.SAMPLE_ROWS = old
-
-
 def _loose(v: Any) -> Optional[str]:
-    n = xf._norm_value(v)
+    n = xf.norm_value(v)
     if n is None:
         return None
-    num = xf._to_number(v)
+    num = xf.to_number(v)
     if num is not None:
         return f"{num:.2f}"
     return re.sub(r"[^0-9a-z]+", "", n)
@@ -110,7 +94,7 @@ def _meta(t: Table, idx: Any, col: str) -> Optional[str]:
 
 def _ref(t: Table, idx: Any, key: str, name: str) -> RecordRef:
     url = _meta(t, idx, "url")
-    row = None if idx is None or url else xf._sheet_row(t.frame, idx)  # spreadsheet row, files only
+    row = None if idx is None or url else xf.sheet_row(t.frame, idx)  # spreadsheet row, files only
     return RecordRef(source=name, key=key, source_id=_meta(t, idx, "source_id"), row=row, url=url)
 
 
@@ -121,7 +105,7 @@ def _comparable(a: pd.DataFrame, b: pd.DataFrame):
     drop = []
     for col in set(a.columns) & set(b.columns):
         if col == "record_id" or col.startswith("related_"):
-            va, vb = set(xf._keys(a[col])), set(xf._keys(b[col]))
+            va, vb = set(xf.key_values(a[col])), set(xf.key_values(b[col]))
             if not va or not vb or len(va & vb) < xf.KEY_MIN_OVERLAP * min(len(va), len(vb)):
                 drop.append(col)
     keep = lambda f: f.drop(columns=[c for c in drop if c in f.columns]) if drop else f
@@ -136,24 +120,23 @@ def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> 
                              "Pass two sources of the same object.")
     name_a, name_b = ta.name, tb.name if tb.name != ta.name else tb.name + " (B)"
     fa, fb = _comparable(ta.frame, tb.frame)
-    with _every_row():
-        pair = xf.compare_pair(name_a, fa, name_b, fb)
+    pair = xf.compare_pair(name_a, fa, name_b, fb, sample_rows=MAX_DISCREPANCIES)
     items: List[Dict[str, Any]] = []
     key = pair.get("key")
     if not key:
         return Comparison(a, b, ta, tb, pair, items, name_a, name_b)
     ka, kb = key["column_a"], key["column_b"]
-    ia, _ = xf._index_by_key(ta.frame, ka)
-    ib, _ = xf._index_by_key(tb.frame, kb)
-    dup_a = {k for k, n in Counter(xf._keys(ta.frame[ka])).items() if n > 1}
-    dup_b = {k for k, n in Counter(xf._keys(tb.frame[kb])).items() if n > 1}
+    ia, _ = xf.index_by_key(ta.frame, ka)
+    ib, _ = xf.index_by_key(tb.frame, kb)
+    dup_a = {k for k, n in Counter(xf.key_values(ta.frame[ka])).items() if n > 1}
+    dup_b = {k for k, n in Counter(xf.key_values(tb.frame[kb])).items() if n > 1}
     loose_a = {_loose(k) for k in ia}
     loose_b = {_loose(k) for k in ib}
 
     for side, other_loose, t_idx, sys_name in (("only_in_a", loose_b, ia, name_a), ("only_in_b", loose_a, ib, name_b)):
         block = pair.get(side) or {}
         for s in block.get("sample", []):
-            k = xf._norm_value(s["key"]) or ""
+            k = xf.norm_value(s["key"]) or ""
             near = _loose(k) in other_loose
             items.append({
                 "id": did(a, b, side, "", k), "kind": "missing_in_b" if side == "only_in_a" else "missing_in_a",
@@ -169,7 +152,7 @@ def compare(kn: Knowledge, a: SourceRef, b: SourceRef, ta: Table, tb: Table) -> 
         field = m["column_a"]
         terms = kn.terms_for_field(field)
         for s in m["sample"]:
-            k = xf._norm_value(s["key"]) or ""
+            k = xf.norm_value(s["key"]) or ""
             xa, xb = ia.get(k), ib.get(k)
             va, vb = s["value_a"], s["value_b"]
             cause, ev = "genuine_conflict", "The values disagree."
@@ -207,7 +190,7 @@ def to_finding(c: Comparison, d: Dict[str, Any]) -> Finding:
         recs.append(_ref(c.tb, d["idx_b"], str(d["key"]), c.name_b))
     money = None
     if d.get("money"):
-        na, nb = (xf._to_number(v) for v in d["values"].values())
+        na, nb = (xf.to_number(v) for v in d["values"].values())
         money = round(abs((na or 0) - (nb or 0)), 2)
     return Finding(id=d["id"], kind=d["kind"], title=title, field=d["field"], key=str(d["key"]),
                    values=d["values"], cause=d["cause"], cause_evidence=d["cause_evidence"], records=recs, money=money)

@@ -68,3 +68,48 @@ def test_connectors_only_use_the_read_only_client():
         assert "httpx.Client(" not in text and "requests." not in text, f"{p} bypasses ReadOnlyHttp"
         if "ReadOnlyHttp(" in text:
             assert "post_allow=()" in text, f"{p} allows POST"
+
+
+# Hulk, 4 Dec 2026 (lumi-mcp safety scan): the mirror is copied byte for byte,
+# so a customer's email or ID in a private-repo comment would reach this public
+# repo on the next sync. gitleaks catches keys, not personal data.
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")
+_UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_SAFE_DOMAINS = (".example", ".test", "gohvio.io")
+_PLACEHOLDER_DOMAINS = {"domain.tld"}  # a format example in a docstring, not an address
+
+
+def _published_files():
+    """Every file under the mirror, the demo and evidence that git would ship:
+    tracked files plus untracked ones not ignored, so a new file is checked
+    before it is committed."""
+    import subprocess
+    dirs = ["src/gohvio_core", "demo", "evidence"]
+    try:
+        out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", *dirs],
+                             cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        return [ROOT / f for f in out.splitlines() if (ROOT / f).is_file()]
+    except (OSError, subprocess.CalledProcessError):  # not a git checkout (e.g. an sdist)
+        return [p for d in dirs if (ROOT / d).exists() for p in (ROOT / d).rglob("*") if p.is_file()]
+
+
+def test_no_real_email_or_uuid_in_mirrored_or_demo_files():
+    files = _published_files()
+    assert any("gohvio_core" in str(p) for p in files), "found no mirrored files to check"
+    problems = []
+    for p in files:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        rel = p.relative_to(ROOT)
+        # File and line only: the match itself may be personal data, and CI
+        # logs on a public repo are public.
+        line = lambda m: text.count("\n", 0, m.start()) + 1  # noqa: E731
+        for m in _EMAIL.finditer(text):
+            dom = m.group(1).lower()
+            if not dom.endswith(_SAFE_DOMAINS) and dom not in _PLACEHOLDER_DOMAINS:
+                problems.append(f"{rel}:{line(m)}: email outside .example/.test/gohvio.io")
+        for m in _UUID.finditer(text):
+            problems.append(f"{rel}:{line(m)}: UUID")
+    assert not problems, "; ".join(problems)
