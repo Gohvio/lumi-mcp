@@ -1,0 +1,48 @@
+# Layer 2 · Business: Demo Co's own definitions (synthetic). Only Demo Co edits this file.
+version: 3
+terms:
+  - term: ARR
+    kind: kpi
+    definition: Annual recurring revenue booked on deals marked Closed Won.
+    calculation: Sum of Amount on Closed Won deals, by close date.
+    owner: Finance (CFO)
+    version: 2
+    approved_by: CFO
+    rule_ids: [deal_amount_positive]
+    fields: [amount]
+    system_of_record: salesforce
+    mappings:
+      - {system: hubspot, object: deals, field: amount}
+      - {system: salesforce, object: Opportunity, field: Amount}
+    compute:
+      object: deal
+      aggregate: sum
+      measure: amount
+      filters: [{field: stage, operator: equals, value: Closed Won}]
+      date_field: close_date
+  - term: Qualified pipeline
+    kind: kpi
+    definition: Open deals in Negotiation, by close date.
+    owner: Sales (CRO)
+    compute:
+      object: deal
+      aggregate: sum
+      measure: amount
+      filters: [{field: stage, operator: equals, value: Negotiation}]
+      date_field: close_date
+  - term: Industry
+    definition: The account's primary industry. Salesforce is the system of record.
+    owner: RevOps
+    fields: [industry]
+    system_of_record: salesforce
+    mappings:
+      - {system: hubspot, object: companies, field: industry}
+      - {system: salesforce, object: Account, field: Industry}
+  - term: Account owner
+    definition: The seller who owns the account. HubSpot is the system of record.
+    owner: Sales Ops
+    fields: [owner]
+    system_of_record: hubspot
+    mappings:
+      - {system: hubspot, object: companies, field: hubspot_owner_id}
+      - {system: salesforce, object: Account, field: OwnerId}

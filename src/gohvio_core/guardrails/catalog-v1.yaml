@@ -1,0 +1,1126 @@
+# Gohvio Guardrail Templates - Catalog v1.0
+#
+# Source of truth: 02 Product/Lumi-Skills/marketing-basics-playbook.md §12
+# Owner: Emily (founder) · Kian (COS - Claude agent)
+# Generated: 2026-05-11
+# Status: v1 starter pack - shippable, ready for product wiring
+#
+# CONSUMER NOTE:
+#   This catalog is consumed by:
+#     - The Gohvio backend rules engine (02 Product/MVP/backend/guardrails/rules_engine.py)
+#     - Lumi at runtime (must follow gohvio-lumi-guardrail-framework when surfacing findings)
+#     - The customer-facing Guardrails UI (see 02 Product/MVP/guardrails-v2-spec.md)
+#
+# ANATOMY:
+#   Every template carries the 13 fields defined in playbook §12.1, plus two Gohvio additions
+#   (department, section_ref) to support the Sales vs Marketing split.
+#
+# SEVERITY RUBRIC (§12.2):
+#   BLOCKER - data unusable for downstream automation; routing/billing/closing breaks
+#   HIGH    - routing or attribution errors; critical reports produce wrong numbers
+#   MEDIUM  - dashboards remain functional but distorted
+#   LOW     - cosmetic, governance, advisory
+#
+# DEPARTMENT TAG:
+#   marketing - primarily marketing ops cares (campaigns, attribution, lead quality)
+#   sales     - primarily sales ops cares (pipeline, deals, SLAs)
+#   shared    - both departments rely on it (lifecycle, HubSpot field hygiene)
+#
+# COVERAGE:
+#   This file contains the v1 STARTER PACK (~30 rules with full anatomy).
+#   The remaining 70+ catalog IDs (GR-006 through GR-205) are listed in
+#   catalog-v1-index.md as ID-only references and will be expanded in v1.1.
+#   This staged approach lets us ship a working product without committing
+#   to anatomy detail we haven't reviewed yet.
+
+catalog:
+  version: "1.0"
+  generated_at: "2026-05-11"
+  source_doc: "02 Product/Lumi-Skills/marketing-basics-playbook.md"
+  source_section: "12.3"
+  total_in_starter_pack: 30
+  total_in_full_catalog: 101
+
+severity_levels: [BLOCKER, HIGH, MEDIUM, LOW]
+departments:     [marketing, sales, shared]
+object_types:    [Contact, Company, Deal, Campaign, Workflow, Governance]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# STARTER PACK - default-ON guardrails (per §12.4)
+# These ship enabled. A new customer sees these the moment they connect HubSpot.
+# ─────────────────────────────────────────────────────────────────────────────
+
+templates:
+
+  # ── BLOCKERS (data unusable if these fail) ────────────────────────────────
+
+  - id: GR-100
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Email present and valid format"
+    department: shared
+    section_ref: 6
+    severity: BLOCKER
+    object_type: Contact
+    field: [email]
+    rule_logic: "email IS NOT NULL AND email MATCHES_REGEX RFC-5322-lite"
+    failure_mode: "Contact cannot be emailed, scored, or matched across systems"
+    business_cost: "Lead can never be worked. Outbound bounces. Compliance risk."
+    suggested_fix: "Check email addresses when a record is created in your CRM. Stop forms from accepting invalid emails."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-185
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Email opt-out respected"
+    department: marketing
+    section_ref: 10
+    severity: BLOCKER
+    object_type: Workflow
+    field: [hs_email_optout, marketing_status]
+    rule_logic: "IF hs_email_optout = true THEN no marketing send permitted"
+    failure_mode: "Sending to opted-out contacts. Regulatory exposure (GDPR, CAN-SPAM, CASL)."
+    business_cost: "Fines up to 4% global revenue under GDPR. Brand trust loss."
+    suggested_fix: "Check that every marketing list leaves out people who opted out of email. Stop any email sequence that does not."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  # ── HIGH severity - field presence ────────────────────────────────────────
+
+  - id: GR-001
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Lifecycle stage required"
+    department: shared
+    section_ref: 1
+    severity: HIGH
+    object_type: Contact
+    field: [lifecyclestage]
+    rule_logic: "lifecyclestage IS NOT NULL"
+    failure_mode: "Contact appears in no funnel report. Routing skipped."
+    business_cost: "Lead falls through the cracks. No follow-up. Lost pipeline."
+    suggested_fix: "Give every new contact a lifecycle stage automatically when it is created. Use 'subscriber' for organic sign-ups and 'lead' for inbound forms."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-002
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Lifecycle timestamp present when stage is set"
+    department: shared
+    section_ref: 1
+    severity: HIGH
+    object_type: Contact
+    field: [hs_lifecyclestage_marketingqualifiedlead_date, hs_lifecyclestage_salesqualifiedlead_date, hs_lifecyclestage_customer_date]
+    rule_logic: "IF lifecyclestage = X THEN corresponding stage_date IS NOT NULL"
+    failure_mode: "Cannot calculate time-in-stage. Velocity reports broken."
+    business_cost: "No way to see funnel speed. Cannot optimize conversion bottlenecks."
+    suggested_fix: "Turn on your CRM's automatic stage dates, or set it to record the date whenever the stage changes."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-005
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "SAL SLA breach (MQL with no owner or status change)"
+    department: sales
+    section_ref: 1
+    severity: HIGH
+    object_type: Contact
+    field: [lifecyclestage, hubspot_owner_id, hs_lead_status, hs_lifecyclestage_marketingqualifiedlead_date]
+    rule_logic: "IF lifecyclestage = MQL AND time_since(MQL_date) > 24 working hours AND hubspot_owner_id unchanged AND hs_lead_status unchanged THEN flag"
+    failure_mode: "MQLs aging in queue with no rep accepting them. Funnel stalls."
+    business_cost: "Conversion rate to SQL drops every additional hour an MQL waits. After 24h, response rate falls by 80%."
+    suggested_fix: "Set HubSpot or Salesforce to give every new MQL an owner automatically. Alert the manager if no one picks it up within 24 hours."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+    # Severity escalates to BLOCKER for >7 days
+
+  - id: GR-020
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Open deals have an amount set"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [amount, dealstage]
+    rule_logic: "IF dealstage NOT IN closed_won_stages AND dealstage NOT IN closed_lost_stages THEN amount > 0"
+    failure_mode: "Pipeline math broken. Open pipeline total cannot be computed."
+    business_cost: "Forecast confidence collapses. Board pipeline numbers are wrong."
+    suggested_fix: "Make amount a required field once a deal reaches the first sales-qualified stage."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-026
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "No deal closed without an associated contact"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [associated_contacts, dealstage]
+    rule_logic: "IF dealstage IN closed_won_stages THEN COUNT(associated_contacts) >= 1"
+    failure_mode: "Attribution lost. Cannot tie revenue back to lead source."
+    business_cost: "Marketing has no way to claim credit. CAC math broken."
+    suggested_fix: "Stop deals moving past 'qualified' unless they have at least one contact linked."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-027
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "No deal closed without an associated company"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [associated_company, dealstage]
+    rule_logic: "IF dealstage IN closed_won_stages THEN associated_company IS NOT NULL"
+    failure_mode: "Account-level reporting broken. No ABM rollup possible."
+    business_cost: "Cannot measure account revenue, account expansion, or account-level attribution."
+    suggested_fix: "Link a company to every deal when it is created. Stop deals being marked closed-won without one."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-040
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "First-touch source field populated"
+    department: marketing
+    section_ref: 3
+    severity: HIGH
+    object_type: Contact
+    field: [hs_analytics_source]
+    rule_logic: "hs_analytics_source IS NOT NULL"
+    failure_mode: "First-touch attribution model produces no signal."
+    business_cost: "Marketing cannot prove what works. Budget allocated on guesswork."
+    suggested_fix: "Check that your website tracking code is on every page. Review where visits say they came from. Label visits with no source as 'direct' on purpose."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-103
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "Lifecycle stage matches expected enum"
+    department: shared
+    section_ref: 6
+    severity: HIGH
+    object_type: Contact
+    field: [lifecyclestage]
+    rule_logic: "lifecyclestage IN [subscriber, lead, marketingqualifiedlead, salesqualifiedlead, opportunity, customer, evangelist, other]"
+    failure_mode: "Reports break when a custom stage is added without updating downstream."
+    business_cost: "Funnel chart misses contacts. Cohort analysis incomplete."
+    suggested_fix: "Write down your exact list of deal stages in your CRM. Lumi then checks every deal against that list."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-105
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Contact is associated with a company"
+    department: shared
+    section_ref: 6
+    severity: HIGH
+    object_type: Contact
+    field: [associated_company]
+    rule_logic: "associated_company IS NOT NULL"
+    failure_mode: "Orphan contact. No account-level grouping. ABM tier cannot be applied."
+    business_cost: "Cannot roll up multiple contacts at the same account. ICP fit unprovable."
+    suggested_fix: "Link contacts to companies by their email domain. Review the domains that do not match once a week."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-108
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "No duplicate primary email across contacts"
+    department: shared
+    section_ref: 6
+    severity: HIGH
+    object_type: Contact
+    field: [email]
+    rule_logic: "COUNT(DISTINCT contact_id WHERE email = X) = 1 for every email X"
+    failure_mode: "Two contacts with the same email split engagement history. Reports double-count."
+    business_cost: "Lead scoring split across records. Owner conflict. Outbound bounces or hits the same person twice."
+    suggested_fix: "Turn on duplicate checking in your CRM. Merge duplicate contacts once a month. Stop forms creating a new contact for an email you already have."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-109
+    risk:
+      business_impact: 2
+      base_confidence: 3
+      confidence_class: policy
+    name: "hubspot_owner_id resolves to an active user"
+    department: shared
+    section_ref: 6
+    severity: HIGH
+    object_type: All
+    field: [hubspot_owner_id]
+    rule_logic: "hubspot_owner_id IS NOT NULL AND owner_status = active"
+    failure_mode: "Records owned by departed employees. No follow-up. Renewals silently slip."
+    business_cost: "Estimated 5-15% of mid-market CRM ownership is ghost ownership. Churn risk."
+    suggested_fix: "When someone leaves, move their records to their manager or a named replacement before their login is switched off."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-120
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "Owner assigned within SLA after MQL"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [hubspot_owner_id, hs_lifecyclestage_marketingqualifiedlead_date]
+    rule_logic: "IF lifecyclestage = MQL THEN time_to_owner_assigned <= customer_SLA (default 4 working hours)"
+    failure_mode: "MQL sits unassigned. Response time dies. Conversion to SQL falls off a cliff."
+    business_cost: "Lead-response research (Harvard) shows 5x conversion drop after the first hour."
+    suggested_fix: "Give every new MQL an owner automatically. Alert the manager if no one picks it up within 4 hours."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-121
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "First contact attempt logged within SLA"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [hs_last_sales_activity_date, hubspot_owner_id, hs_lifecyclestage_marketingqualifiedlead_date]
+    rule_logic: "IF lifecyclestage = MQL AND hubspot_owner_id IS NOT NULL THEN hs_last_sales_activity_date set within customer_SLA (default 1 working day)"
+    failure_mode: "Owner accepted the lead but never reached out."
+    business_cost: "Pipeline mirage - looks worked, isn't. SAL→SQL conversion broken."
+    suggested_fix: "Create a follow-up task automatically when a lead gets an owner. Show managers the tasks that are overdue."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  # ── v43.0 timeframe rules ─────────────────────────────────────────────────
+  #
+  # Every other date rule in this catalog measures a date against TODAY. These
+  # three measure one date against ANOTHER DATE plus a window, which is how
+  # funnel SLAs are actually written: "SQL should follow SAL inside 30 days",
+  # not "SQL should not be old".
+  #
+  # `timeframe:` states the window in the catalog rather than burying it in
+  # Python, so the number a customer is being held to is visible in the same
+  # file as the rule. All three are customer_configurable, because 30 days is
+  # Gohvio's opinion about someone else's sales process - which is also why
+  # base_confidence is capped at 3 and confidence_class is `policy`. Only the
+  # arithmetic is certain; the threshold is not.
+  #
+  # A record missing either date is NOT counted. GR-002 already reports a
+  # missing lifecycle timestamp, and counting the same record twice would
+  # double its money in the rollup.
+
+  - id: GR-124
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "First sales activity within 30 days of MQL"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [lifecyclestage, hs_lifecyclestage_marketingqualifiedlead_date, hs_last_sales_activity_date]
+    timeframe:
+      earlier_field: hs_lifecyclestage_marketingqualifiedlead_date
+      later_field: hs_last_sales_activity_date
+      max_days: 30
+      basis: calendar
+    rule_logic: "IF lifecyclestage = MQL AND mql_date IS NOT NULL AND last_activity_date IS NOT NULL THEN last_activity_date <= mql_date + 30 days"
+    failure_mode: "The lead was marketing-qualified and then sat untouched for over a month before anyone logged an activity against it."
+    business_cost: "By 30 days an inbound lead has almost always bought elsewhere or gone cold. The MQL was paid for and the pipeline it should have produced never existed - so MQL volume reads healthy while SQL conversion does not."
+    suggested_fix: "Create a follow-up task automatically when a lead becomes an MQL, and alert the manager when it is overdue. Report how many days it takes to first contact an MQL, not how many MQLs there are."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-125
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "SQL reached within 30 days of SAL"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [sal_date, sql_date]
+    timeframe:
+      earlier_field: sal_date
+      later_field: sql_date
+      max_days: 30
+      basis: calendar
+    rule_logic: "IF sal_date IS NOT NULL AND sql_date IS NOT NULL THEN sql_date <= sal_date + 30 days"
+    failure_mode: "A rep accepted the lead and then took more than a month to qualify it."
+    business_cost: "Stretches the reported sales cycle and pushes forecast dates out by a quarter or more. Deals qualified this slowly close at materially lower rates, so the pipeline they create is overstated."
+    suggested_fix: "Set a deadline for qualifying accepted leads and report the days from accepted to SQL for each rep. Find out whether the delay is too few reps or an unclear definition of qualified before adding process."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-126
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "SAL reached within 30 days of MQL"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [hs_lifecyclestage_marketingqualifiedlead_date, sal_date]
+    timeframe:
+      earlier_field: hs_lifecyclestage_marketingqualifiedlead_date
+      later_field: sal_date
+      max_days: 30
+      basis: calendar
+    rule_logic: "IF mql_date IS NOT NULL AND sal_date IS NOT NULL THEN sal_date <= mql_date + 30 days"
+    failure_mode: "Marketing qualified the lead and sales took more than a month to accept it."
+    business_cost: "The handoff, not the leads, is the constraint. Marketing keeps being asked for more MQLs to fix a queue problem, so spend rises while pipeline does not."
+    suggested_fix: "Give every new MQL an owner automatically and report how many days it takes to accept one. Fix the backlog of unaccepted leads before buying more leads."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  # ── HIGH severity - additional configurable defaults ──────────────────────
+
+  - id: GR-025
+    risk:
+      business_impact: 5
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: bookings
+    name: "ARR / MRR field populated for SaaS pipelines"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [arr_amount, dealstage]
+    rule_logic: "IF customer.motion = SaaS AND dealstage IN [closed_won, late_stage] THEN arr_amount IS NOT NULL"
+    failure_mode: "Cannot calculate ARR. Cannot forecast next year's revenue. Board math broken."
+    business_cost: "SaaS investors live and die by ARR. Missing ARR = ungovernable company."
+    suggested_fix: "Make ARR a required field when a new-business deal enters a stage. For multi-year deals, ARR is the amount divided by the contract months, times 12."
+    customer_configurable: true
+    default_state: off  # SaaS customers only
+    motion_overlay: SaaS
+
+  - id: GR-022
+    risk:
+      business_impact: 5
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: bookings
+      floor_class: closed_won_contradiction
+    name: "Closed Won deals have a closedate in the past"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [closedate, dealstage]
+    rule_logic: "IF dealstage IN closed_won_stages THEN closedate <= today"
+    failure_mode: "Bookings recognized in the wrong reporting period."
+    business_cost: "Revenue recognition errors. Sales comp paid in wrong quarter."
+    suggested_fix: "When a deal is marked closed-won, set its close date to that day automatically."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-042
+    risk:
+      business_impact: 3
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Last-touch source field populated for closed deals"
+    department: marketing
+    section_ref: 3
+    severity: HIGH
+    object_type: Contact
+    field: [hs_latest_source]
+    rule_logic: "IF associated_deal.dealstage = closed_won AND contact = primary_contact THEN hs_latest_source IS NOT NULL"
+    failure_mode: "Last-touch attribution broken for revenue analysis."
+    business_cost: "Cannot show which channel drove the final close. Bottom-of-funnel investments unprovable."
+    suggested_fix: "Check that your CRM tracks each contact's latest source. Review any imports that skip that tracking."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-087
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "No duplicate campaigns by name"
+    department: marketing
+    section_ref: 5
+    severity: HIGH
+    object_type: Campaign
+    field: [name]
+    rule_logic: "COUNT(DISTINCT campaign_id WHERE name = X) = 1 for every name X"
+    failure_mode: "Performance split across duplicate records. Cannot roll up campaign ROI."
+    business_cost: "Marketing reports look worse than reality. Budget decisions made on partial data."
+    suggested_fix: "Agree one naming scheme for campaigns and stick to it. Stop people creating two campaigns with the same name."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-186
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "Hard-bounce suppression"
+    department: marketing
+    section_ref: 10
+    severity: HIGH
+    object_type: Contact
+    field: [hs_email_hard_bounce_reason, marketing_status]
+    rule_logic: "IF hs_email_hard_bounce_reason IS NOT NULL THEN marketing_status = unsubscribed_or_suppressed"
+    failure_mode: "Continuing to send to hard-bouncing addresses. Sender reputation tanks."
+    business_cost: "Domain reputation degradation. Gmail/Outlook spam folder placement for all sends."
+    suggested_fix: "Stop emailing an address automatically once it hard-bounces. Check once a month for bounced addresses still being emailed."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  # ── HIGH severity - sales workflow (configurable) ────────────────────────
+
+  - id: GR-127
+    risk:
+      business_impact: 4
+      base_confidence: 3
+      confidence_class: policy
+    name: "No deals owned by inactive users"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [hubspot_owner_id]
+    rule_logic: "hubspot_owner_id resolves to an active HubSpot user"
+    failure_mode: "Deals owned by departed reps. Pipeline ghost-ownership."
+    business_cost: "Forecast inflation. Renewal/expansion misses. Same as GR-109 but at the deal level."
+    suggested_fix: "When a rep leaves, move their deals to their manager. Check every quarter for deals owned by people who have left."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-129
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+    name: "Activity gap on open deals over X days"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [hs_last_sales_activity_date, dealstage, amount]
+    rule_logic: "IF dealstage NOT IN closed_stages AND time_since(hs_last_sales_activity_date) > customer_threshold (default 30 days) THEN flag"
+    failure_mode: "Deal is dead but still in the forecast."
+    business_cost: "Forecast inflation. Pipeline confidence collapses when reviewed in QBR."
+    suggested_fix: "Show managers the deals that have not moved, by rep. Review any deal that has not moved in 30 days."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  # ── HIGH severity - CS / renewals (configurable) ─────────────────────────
+
+  - id: GR-140
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "Customer has a CSM owner assigned (SaaS)"
+    department: sales
+    section_ref: 8
+    severity: HIGH
+    object_type: Company
+    field: [csm_owner, lifecyclestage]
+    rule_logic: "IF lifecyclestage = customer AND customer.motion = SaaS THEN csm_owner IS NOT NULL"
+    failure_mode: "Customer onboarded but no CSM owns the relationship."
+    business_cost: "Churn risk. Expansion missed. No QBR cadence."
+    suggested_fix: "Assign a customer success manager automatically when a contract is signed. For named accounts, do not allow closed-won without one."
+    customer_configurable: true
+    default_state: off  # SaaS only
+    motion_overlay: SaaS
+
+  - id: GR-141
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Customer has a renewal date set"
+    department: sales
+    section_ref: 8
+    severity: HIGH
+    object_type: Deal
+    field: [renewal_date, dealstage]
+    rule_logic: "IF dealstage = closed_won THEN renewal_date IS NOT NULL"
+    failure_mode: "Renewal pipeline cannot be forecast."
+    business_cost: "NRR forecast broken. Renewals slip into the lost column without warning."
+    suggested_fix: "When a deal is closed-won, set the renewal date to the close date plus the contract term. Show renewals 90 days before they are due."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: SaaS
+
+  # ── MEDIUM severity - selected high-value configurables ──────────────────
+
+  - id: GR-006
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+    name: "Stage regression flag"
+    department: shared
+    section_ref: 1
+    severity: MEDIUM
+    object_type: Contact
+    field: [lifecyclestage]
+    rule_logic: "lifecyclestage moves backwards within a 30-day window"
+    failure_mode: "Backdating or data-import error. Funnel direction violated."
+    business_cost: "Conversion-rate math wrong. Cohort retention reports inaccurate."
+    suggested_fix: "Find out what moved the deal stage. It is usually a bulk import that overwrote it, or a rep editing it by hand."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  - id: GR-021
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Open deals have a closedate in the future"
+    department: sales
+    section_ref: 2
+    severity: MEDIUM
+    object_type: Deal
+    field: [closedate, dealstage]
+    rule_logic: "IF dealstage NOT IN closed_stages THEN closedate >= today"
+    failure_mode: "Open deal with a past closedate distorts the forecast period."
+    business_cost: "Forecast looks worse than reality. Rep gets pressured on a deal that's just mis-dated."
+    suggested_fix: "Check close dates when a deal changes stage. Move each past-due open deal forward one quarter, or mark it lost."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  - id: GR-085
+    risk:
+      business_impact: 3
+      base_confidence: 4
+      confidence_class: policy
+    name: "UTM campaign matches a CRM campaign"
+    department: marketing
+    section_ref: 5
+    severity: HIGH
+    object_type: Contact
+    field: [hs_analytics_first_utm_campaign, hs_latest_utm_campaign]
+    rule_logic: "utm_campaign value must match a campaign.name in HubSpot Campaign object"
+    failure_mode: "Orphan UTM tag. Campaign performance reports miss attribution."
+    business_cost: "Marketing-sourced pipeline number undercounts."
+    suggested_fix: "Keep campaign names in your tracking links to one agreed list. Marketing creates the campaign before the tracking links go live."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  - id: GR-101
+    risk:
+      business_impact: 2
+      base_confidence: 5
+      confidence_class: deterministic
+    name: "Country normalized to ISO-2"
+    department: shared
+    section_ref: 6
+    severity: MEDIUM
+    object_type: Contact
+    field: [country]
+    rule_logic: "country MATCHES ISO-3166-1 alpha-2"
+    failure_mode: "Country reports mix 'US', 'United States', 'usa', 'America'."
+    business_cost: "Geo segmentation broken. Compliance routing (GDPR) misses EU contacts because 'GBR' wasn't recognized."
+    suggested_fix: "Use a country drop-down on your forms. Clean up the typed-in countries once, into two-letter country codes."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  - id: GR-080
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "Every campaign has a parent program tag"
+    department: marketing
+    section_ref: 5
+    severity: MEDIUM
+    object_type: Campaign
+    field: [parent_program_id]
+    rule_logic: "campaign.parent_program_id IS NOT NULL"
+    failure_mode: "Cannot roll up campaign performance to program/initiative level."
+    business_cost: "Annual plan cannot tie back to executed campaigns. Board reporting hand-rolled in Excel."
+    suggested_fix: "Agree how programs and campaigns are grouped first. Then stop anyone creating a campaign without a parent program."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  # ── Bot-fill / inbound hygiene (configurable) ───────────────────────────
+
+  - id: GR-189
+    risk:
+      business_impact: 2
+      base_confidence: 2
+      confidence_class: heuristic
+    name: "Bot-fill detection"
+    department: marketing
+    section_ref: 10
+    severity: MEDIUM
+    object_type: Contact
+    field: [email, firstname, lastname, jobtitle, recent_conversion_date]
+    rule_logic: "form fill where firstname/lastname/jobtitle pattern matches bot signature OR email domain on bot list"
+    failure_mode: "Fake leads inflate MQL count. Sales burns cycles."
+    business_cost: "False positive workload for sales. Marketing-sourced pipeline overstated."
+    suggested_fix: "Add a hidden bot-trap field to your forms. Keep contacts that look like bots out of your MQL process."
+    customer_configurable: true
+    default_state: off
+    motion_overlay: All
+
+  # ── SALES PIPELINE INTEGRITY - GR-300 block ───────────────────────────────
+  #
+  # Added 2026-08-30. Spec: 02 Product/Guardrails/2026-08-30-sales-pipeline-rules/
+  # 01-SALES-PIPELINE-RULE-SPEC.md
+  #
+  # Numbered from 300 because GR-200..GR-205 are already claimed below under
+  # reference_only.motion_overlays_section_11.
+  #
+  # Stage progression assumed by every stage-ordering rule here:
+  #   prospecting > qualification > discovery > evaluation > proposal >
+  #   negotiation > closed won / closed lost
+  # "Late stage" = proposal or later. "Early stage" = discovery or earlier.
+
+  - id: GR-300
+    risk:
+      business_impact: 5
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: bookings
+      floor_class: bookings_discrepancy
+    name: "Closed-won opportunity has booked ARR"
+    department: sales
+    section_ref: 2
+    severity: BLOCKER
+    object_type: Deal
+    field: [dealstage, booked_arr]
+    rule_logic: "IF dealstage = Closed Won THEN booked_arr > 0"
+    failure_mode: "A won deal carries no revenue. Bookings and ARR reports disagree with the pipeline."
+    business_cost: "Board revenue numbers are wrong. Commission and quota attainment cannot be calculated."
+    suggested_fix: "Make booked ARR required when a deal is marked Closed Won. Fill it in on won deals that have a zero or blank value."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-301
+    risk:
+      business_impact: 5
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: bookings
+      floor_class: bookings_discrepancy
+    name: "Opportunity ARR is not negative"
+    department: sales
+    section_ref: 2
+    severity: HIGH
+    object_type: Deal
+    field: [arr]
+    rule_logic: "arr >= 0"
+    failure_mode: "Negative ARR on an opportunity silently subtracts from pipeline and bookings totals."
+    business_cost: "Pipeline is understated. Downgrades booked as negative deals distort every rollup."
+    suggested_fix: "Record downgrades and churn as changes on the original opportunity, not as new opportunities with a negative value."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-302
+    risk:
+      business_impact: 4
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: forecast
+    name: "Active opportunity has a pipeline stage"
+    department: sales
+    section_ref: 2
+    severity: BLOCKER
+    object_type: Deal
+    field: [dealstage, amount]
+    rule_logic: "IF NOT closed AND amount > 0 THEN dealstage IS NOT NULL"
+    failure_mode: "An open deal with money on it sits outside every stage-based forecast."
+    business_cost: "Forecast omits real pipeline. The deal is invisible to pipeline reviews."
+    suggested_fix: "Make stage required when an opportunity is created. Give every open deal with no stage a stage."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-303
+    risk:
+      business_impact: 5
+      base_confidence: 5
+      confidence_class: deterministic
+      exposure_kind: bookings
+      floor_class: closed_won_contradiction
+    name: "Closed-won integrity"
+    department: sales
+    section_ref: 2
+    severity: BLOCKER
+    object_type: Deal
+    field: [dealstage, closedate, amount, associated_company, associated_contacts, contract_start_date]
+    rule_logic: >-
+      IF dealstage = Closed Won THEN closedate <= today AND amount > 0
+      AND an account is associated AND a primary contact is associated
+      AND a contract start date exists
+    failure_mode: "A deal is marked won before the paperwork that makes it real exists."
+    business_cost: "Revenue recognised early. Handover to onboarding fails. Renewal date cannot be computed."
+    suggested_fix: "Before a deal can be marked Closed Won, require an account, a primary contact, an amount and a contract start date."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-304
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+      exposure_kind: forecast
+    name: "Zombie deal - stale early-stage opportunity"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [dealstage, created_date, stage_last_changed, hs_last_sales_activity_date]
+    rule_logic: >-
+      IF opportunity age > 90 days AND stage is discovery or earlier
+      AND no stage movement in 45 days THEN flag
+    failure_mode: "Dead deals sit in the pipeline because nobody closes them out."
+    business_cost: "Pipeline coverage is fiction. Conversion rates and cycle-time medians are both wrong."
+    suggested_fix: "Clean up your pipeline once a month. Mark as lost any deal whose stage has not moved in 45 days."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-305
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+      exposure_kind: forecast
+    name: "Stage aging anomaly"
+    department: sales
+    section_ref: 7
+    severity: MEDIUM
+    object_type: Deal
+    field: [dealstage, stage_last_changed, created_date]
+    rule_logic: >-
+      days in current stage > the benchmark for that stage
+      (prospecting 30, qualification 21, discovery 30, evaluation 45,
+      proposal 30, negotiation 30)
+    failure_mode: "A deal has been parked in one stage far longer than that stage normally takes."
+    business_cost: "Close dates slip without warning. The forecast holds deals that stopped moving months ago."
+    suggested_fix: "At the weekly pipeline meeting, review deals that have been in their stage longer than usual. Move them forward or close them."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-306
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+      exposure_kind: forecast
+    name: "Late-stage opportunity has supporting activity"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [dealstage, hs_last_sales_activity_date, next_step]
+    rule_logic: "IF stage >= proposal THEN activity within the last 14 days"
+    failure_mode: "A deal in the final stages has had no contact for two weeks."
+    business_cost: "Late-stage deals are the forecast. Silence here is the strongest predictor of slip."
+    suggested_fix: "Require a written next step on every deal at proposal or later. Alert the owner after 14 days with no activity."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-307
+    risk:
+      business_impact: 4
+      base_confidence: 2
+      confidence_class: heuristic
+      exposure_kind: forecast
+    name: "Forecast credibility - imminent close date with no supporting signal"
+    department: sales
+    section_ref: 2
+    severity: BLOCKER
+    object_type: Deal
+    field: [dealstage, closedate, hs_last_sales_activity_date, next_step, associated_contacts]
+    rule_logic: >-
+      IF closedate is within 7 days AND stage >= negotiation
+      AND supporting signals are absent (no recent activity, no next step,
+      no primary contact) THEN flag
+    failure_mode: "A deal is forecast to close this week with nothing behind it."
+    business_cost: "This is the deal that misses the quarter. The number was committed on nothing."
+    suggested_fix: "Any deal closing within 7 days needs a next step and a contact, or its close date should be pushed out."
+    customer_configurable: false
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-308
+    risk:
+      business_impact: 4
+      base_confidence: 4
+      confidence_class: policy
+      exposure_kind: forecast
+    name: "Invalid stage transition"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [dealstage, stage_history]
+    rule_logic: "current stage must be reachable from the previous stage under the defined progression"
+    failure_mode: "A deal skipped or reversed stages in a way the sales process does not allow."
+    business_cost: "Stage conversion rates are meaningless. Deals jump straight to won without qualification."
+    suggested_fix: "Stop deals skipping stages by setting rules in your CRM for which stage can follow which. Gohvio needs a live CRM connection to see this."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-309
+    risk:
+      business_impact: 4
+      base_confidence: 3
+      confidence_class: policy
+      exposure_kind: forecast
+    name: "Stage definition violation"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Deal
+    field: [dealstage, hubspot_owner_id, amount, associated_company, associated_contacts, hs_lead_status]
+    rule_logic: >-
+      IF stage is qualification or later THEN an owner, an amount, an account
+      and a contact all exist AND lead status is not Unqualified
+    failure_mode: "A deal sits in a stage whose own entry criteria it does not meet."
+    business_cost: "Stage means nothing if deals enter it without meeting the definition. Forecast rolls up unqualified deals."
+    suggested_fix: "Write down what a deal needs before it can enter each stage, and have your CRM check it."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-310
+    risk:
+      business_impact: 4
+      base_confidence: 3
+      confidence_class: policy
+      exposure_kind: forecast
+    name: "Proposal stage has a proposal or quote signal"
+    department: sales
+    section_ref: 7
+    severity: MEDIUM
+    object_type: Deal
+    field: [dealstage, quote_sent_date, proposal_date, next_step]
+    rule_logic: "IF dealstage = Proposal THEN a quote, a proposal date or a next step exists"
+    failure_mode: "A deal is in Proposal with no evidence a proposal was ever sent."
+    business_cost: "Stage is being used as a wish rather than a fact. Proposal-stage conversion rates are inflated."
+    suggested_fix: "Require a quote or a proposal-sent date before a deal can enter Proposal."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  - id: GR-314
+    risk:
+      business_impact: 3
+      base_confidence: 4
+      confidence_class: policy
+    name: "MQL meets the qualifying score"
+    department: marketing
+    section_ref: 1
+    severity: HIGH
+    object_type: Contact
+    field: [lifecyclestage, mql_score]
+    rule_logic: "IF lifecyclestage = Marketing Qualified Lead THEN mql_score >= 70"
+    failure_mode: "Contacts are tagged MQL without reaching the score that defines an MQL."
+    business_cost: "MQL volume is inflated. Sales loses trust in marketing-sourced leads and stops working them."
+    suggested_fix: "Only let a lead become an MQL when its score is 70 or more. Re-check the contacts already marked MQL below that score."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+  # v62.56 - Part 2 of the Business Risk Score (29 Sep 2026). Emily: "14 days
+  # SQL, call it out." Exact date maths against a stated rule, so `policy`:
+  # Confidence 4 as Gohvio's default, 5 once the customer adopts it as their own.
+  # The customer's own SQL window replaces 14 days.
+  - id: GR-315
+    risk:
+      business_impact: 3
+      base_confidence: 4
+      confidence_class: policy
+    name: "SQL converted, recycled or disqualified within 14 days"
+    department: sales
+    section_ref: 7
+    severity: HIGH
+    object_type: Contact
+    field: [sql_date, lifecyclestage, hs_lead_status]
+    rule_logic: "IF lifecyclestage = SQL AND no opportunity/converted date AND lead status not recycled/disqualified THEN today - sql_date <= 14 days"
+    failure_mode: "SQLs have sat more than 14 days without becoming an opportunity, being recycled or being disqualified."
+    business_cost: "They inflate the pipeline coverage the forecast relies on, and coverage against quota."
+    suggested_fix: "Ask each owner to recycle or disqualify these SQLs, and set your own SQL window as a guardrail."
+    customer_configurable: true
+    default_state: on
+    motion_overlay: All
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CONFIGURATION REQUIRED - these need customer input before they can fire
+# (per §12.4 "Customer-only" guardrails)
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# Listed for transparency. Surfaced in the onboarding wizard as a "set me up later" panel.
+
+configuration_required:
+  - id: GR-123
+    risk:
+      business_impact: 2
+      base_confidence: 4
+      confidence_class: policy
+    name: "Closed Lost has a reason (from customer-defined enum)"
+    blocker_until: "customer.closed_lost_reasons enum is defined"
+  - id: GR-180
+    risk:
+      business_impact: 2
+      base_confidence: 3
+      confidence_class: policy
+    name: "ICP fit calculable"
+    blocker_until: "customer.icp_criteria is defined (industry, employee count, geo, tech stack)"
+  - id: GR-047
+    risk:
+      business_impact: 2
+      base_confidence: 3
+      confidence_class: policy
+    name: "Touch definition documented"
+    blocker_until: "customer.touch_definition document on file"
+  - id: GR-043
+    risk:
+      business_impact: 3
+      base_confidence: 3
+      confidence_class: policy
+    name: "Touch lookback window respected"
+    blocker_until: "customer.lookback_window_days is set (default 730)"
+
+  # ── Negative revenue adjustments - parked pending per-org field mapping ────
+  #
+  # There is no standard CRM field for either half of these rules. Salesforce has
+  # no ParentOpportunityId, and adjustment type is always a custom field whose
+  # API name differs per org (Adjustment_Type__c, Amendment_Reason__c,
+  # Rev_Adj_Type__c, and so on). Until per-org mapping exists these return
+  # INCONCLUSIVE, which excludes them from the score denominator - they cost the
+  # customer nothing and appear in the findings list as "needs configuration"
+  # rather than silently passing.
+
+  - id: GR-311
+    risk:
+      business_impact: 5
+      base_confidence: 4
+      confidence_class: policy
+      exposure_kind: bookings
+      floor_class: bookings_discrepancy
+    name: "Negative adjustment is linked to its original opportunity"
+    severity: HIGH
+    blocker_until: "customer.parent_opportunity_field is mapped (no standard CRM field exists)"
+  - id: GR-312
+    risk:
+      business_impact: 5
+      base_confidence: 4
+      confidence_class: policy
+      exposure_kind: bookings
+      floor_class: duplicate_bookings
+    name: "Negative adjustment is not already incorporated into the original"
+    severity: HIGH
+    blocker_until: "customer.adjustment_type_field is mapped AND 'already incorporated' is defined for this org"
+  - id: GR-313
+    risk:
+      business_impact: 5
+      base_confidence: 4
+      confidence_class: policy
+      exposure_kind: bookings
+      floor_class: duplicate_bookings
+    name: "No duplicate negative adjustments"
+    severity: HIGH
+    blocker_until: "customer.adjustment_type_field is mapped (account, amount and effective period are already available)"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# REFERENCE - remaining catalog IDs (v1.1 will expand anatomy for these)
+# Full list: §12.3 of marketing-basics-playbook.md
+# ─────────────────────────────────────────────────────────────────────────────
+
+reference_only:
+  funnel_stages_section_1:        [GR-003, GR-004, GR-007, GR-008, GR-009, GR-010]
+  pipeline_revenue_section_2:     [GR-023, GR-024, GR-028, GR-029]
+  attribution_section_3:          [GR-041, GR-043, GR-044, GR-045, GR-046, GR-047]
+  field_mapping_section_4:        [GR-060, GR-061, GR-062, GR-063, GR-064, GR-065, GR-066]
+  campaigns_section_5:            [GR-081, GR-082, GR-083, GR-084, GR-086, GR-088, GR-089, GR-090]
+  hubspot_hygiene_section_6:      [GR-102, GR-104, GR-106, GR-107, GR-110]
+  sales_workflow_section_7:       [GR-122, GR-123, GR-124, GR-125, GR-126, GR-128]
+  customer_success_section_8:     [GR-142, GR-143, GR-144, GR-145, GR-146, GR-147, GR-148, GR-149]
+  measurement_section_9:          [GR-160, GR-161, GR-162, GR-163, GR-164, GR-165]
+  consent_privacy_section_10:     [GR-180, GR-181, GR-182, GR-183, GR-184, GR-187, GR-188]
+  motion_overlays_section_11:     [GR-200, GR-201, GR-202, GR-203, GR-204, GR-205]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CHANGELOG
+# ─────────────────────────────────────────────────────────────────────────────
+# v1.0 - 2026-05-11 - Initial extraction from playbook §12.3. 30 templates with
+#                     full anatomy. 71 reference-only IDs awaiting v1.1.

@@ -1,0 +1,15 @@
+id: reconciliation
+version: 1
+title: Comparing two sources record by record
+summary: How Gohvio matches records across two systems and what counts as a discrepancy.
+steps:
+  - Pick the shared key by header, best first - record ID, deal ID, account ID, contact ID, email, domain, deal name, company name.
+  - Accept a key only if at least 90% of its values are unique in each source and at least 50% of values overlap.
+  - Normalise before comparing - trim, case-fold, whole numbers equal (1500.0 = 1500), domains without scheme or www.
+  - Report records only in A, records only in B, and field conflicts on matched records.
+  - Money fields conflict only when they differ by more than 0.5. Dates are compared as dates; ambiguous day/month formats are skipped and said so.
+  - Never sample. If a comparison is too large, refuse and say how to split it.
+source: gohvio_core/guardrails/cross_file.py (KEY_CANDIDATES, KEY_MIN_UNIQUE, KEY_MIN_OVERLAP, MONEY_TOLERANCE)
+examples:
+  - given: {a: [{domain: acme.com, industry: Software}], b: [{domain: "https://www.acme.com/", industry: Technology}]}
+    expect: {matched: 1, field_conflicts: [industry]}

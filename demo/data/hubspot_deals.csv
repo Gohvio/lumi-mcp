@@ -1,0 +1,31 @@
+Record ID,Deal Name,Amount,Deal Stage,Close Date,Deal owner,Last Modified Date
+5001,Deal 01,11000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5002,Deal 02,12000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5003,Deal 03,13000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5004,Deal 04,14000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5005,Deal 05,15000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5006,Deal 06,16000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5007,Deal 07,17000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5008,Deal 08,18000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5009,Deal 09,19000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5010,Deal 10,20000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5011,Deal 11,21000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5012,Deal 12,22000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5013,Deal 13,23000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5014,Deal 14,24000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5015,Deal 15,25000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5016,Deal 16,26000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5017,Deal 17,27000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5018,Deal 18,28000,Closed Won,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5019,Deal 19,29000,Closed Won,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5020,Deal 20,30000,Closed Won,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5021,Deal 21,31000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5022,Deal 22,32000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5023,Deal 23,33000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5024,Deal 24,34000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5025,Deal 25,35000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5026,Deal 26,36000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5027,Deal 27,37000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z
+5028,Deal 28,38000,Negotiation,2026-11-15,ben@seller.example,2026-11-20T10:00:00Z
+5029,Deal 29,39000,Negotiation,2026-12-15,cy@seller.example,2026-11-20T10:00:00Z
+5030,Deal 30,40000,Negotiation,2026-10-15,ana@seller.example,2026-11-20T10:00:00Z

@@ -1,0 +1,16 @@
+id: discrepancy_investigation
+version: 1
+title: Investigating one discrepancy
+summary: Gather both records, classify the likely cause in code, then let the user's AI explain and propose.
+causes:
+  missing_in_source: The record exists in one system only.
+  format_mismatch: The values are the same after removing punctuation, spacing or case.
+  duplicate_key: More than one record shares the key, so the match is ambiguous.
+  stale_value: One system was updated more recently; the older value may be out of date.
+  definition_mismatch: The field is governed by a business definition in one system's mapping only.
+  genuine_conflict: The values disagree and no simpler cause explains it.
+steps:
+  - Show both records with their source IDs, links and last-modified dates.
+  - State the code-classified cause and its evidence.
+  - List the business definitions and guardrails that govern the field.
+  - Propose who decides and what would change; never apply it.

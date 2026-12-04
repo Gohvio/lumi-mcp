@@ -1,0 +1,18 @@
+# Layer 2 · Business: Demo Co's guardrails, in Gohvio's rule format.
+version: 1
+rules:
+  - rule_id: deal_amount_positive
+    name: Closed Won deals must have an amount above zero
+    object: deal
+    conditions:
+      - {column: stage, operator: equals, value: Closed Won}
+      - {column: amount, operator: "<=", value: 0}
+    rule_type: flag
+    severity: error
+    term: ARR
+  - rule_id: account_industry_set
+    name: Every account has an industry
+    object: account
+    column: industry
+    operator: is_not_null
+    severity: warning
